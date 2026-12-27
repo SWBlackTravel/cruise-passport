@@ -1,0 +1,887 @@
+"use strict";
+(function () {
+var CFG = window.CRUISE_PASSPORT_CONFIG || {};
+var FINDER = "https://cruisefinder.swblack.com.au/";
+var SHARE = "https://reserve.swblack.com.au/swift/cruise?siid=1180897&lang=7&cruiseline=";
+var configured = !!(window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey && CFG.supabaseUrl.indexOf("YOUR-") === -1);
+var sb = configured ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
+
+var PER_PAGE = 4;
+var RANKS = [[0, "New Recruit"], [1, "Deckhand"], [5, "Bosun"], [10, "Second Officer"], [20, "First Officer"], [35, "Captain"], [60, "Commodore"]];
+var TIERS = [[1, "Bronze"], [25, "Silver"], [50, "Gold"], [75, "Platinum"], [100, "Fleet Complete"]];
+var INKS = ["#1f3f7a", "#8a1f2b", "#1f6b4a", "#5a2f7a", "#7a5a12"];
+var ACH = [
+  { id: "first", g: "1", t: "First Stamp", d: "Stamp your first ship", ok: function (s) { return s.sailed >= 1; } },
+  { id: "five", g: "5", t: "Sea Legs", d: "Stamp 5 ships", ok: function (s) { return s.sailed >= 5; } },
+  { id: "ten", g: "10", t: "Seasoned Cruiser", d: "Stamp 10 ships", ok: function (s) { return s.sailed >= 10; } },
+  { id: "twentyfive", g: "25", t: "Old Salt", d: "Stamp 25 ships", ok: function (s) { return s.sailed >= 25; } },
+  { id: "fifty", g: "50", t: "Half Century", d: "Stamp 50 ships", ok: function (s) { return s.sailed >= 50; } },
+  { id: "lines3", g: "3L", t: "Fleet Hopper", d: "Sail with 3 cruise lines", ok: function (s) { return s.lines >= 3; } },
+  { id: "lines6", g: "6L", t: "Line Collector", d: "Sail with 6 cruise lines", ok: function (s) { return s.lines >= 6; } },
+  { id: "loyal5", g: "L5", t: "Loyal to the Funnel", d: "Stamp 5 ships with one line", ok: function (s) { return s.bestLine >= 5; } },
+  { id: "loyal10", g: "L10", t: "True Loyalist", d: "Stamp 10 ships with one line", ok: function (s) { return s.bestLine >= 10; } },
+  { id: "half", g: "\u00bd", t: "Halfway There", d: "Reach 50% of any fleet", ok: function (s) { return s.bestPct >= 50; } },
+  { id: "fleet", g: "\u2605", t: "Whole Fleet", d: "Sail every ship in a fleet", ok: function (s) { return s.complete >= 1; } },
+  { id: "newship", g: "N", t: "New Ship Smell", d: "Sail a ship tagged New", ok: function (s) { return s.newSailed >= 1; } },
+  { id: "queens", g: "Q", t: "Royal Court", d: "Sail all four Cunard Queens", ok: function (s) { return s.pct.cun === 100; } },
+  { id: "heritage", g: "H", t: "Gone, Not Forgotten", d: "Add a ship that has left the fleet", ok: function (s) { return s.custom >= 1; } },
+  { id: "n50", g: "50N", t: "Fifty Nights", d: "Log 50 nights at sea", ok: function (s) { return s.nights >= 50; } },
+  { id: "n100", g: "100", t: "Centurion", d: "Log 100 nights at sea", ok: function (s) { return s.nights >= 100; } },
+  { id: "n365", g: "365", t: "A Year at Sea", d: "Log 365 nights at sea", ok: function (s) { return s.nights >= 365; } },
+  { id: "wish", g: "W", t: "Eyes on the Horizon", d: "Add a ship to your wish list", ok: function (s) { return s.wishes >= 1; } },
+  { id: "papers", g: "ID", t: "Papers in Order", d: "Fill in your profile", ok: function (s) { return s.profile; } }
+];
+var QS = [
+  { id: "style", multi: true, q: "What kind of cruising do you love?", o: ["Big ship fun", "Premium", "Luxury", "Expedition", "River"] },
+  { id: "party", multi: false, q: "Who do you usually sail with?", o: ["Partner", "Family with kids", "Friends", "Solo", "Three generations"] },
+  { id: "next_dest", multi: true, q: "Where would you like to cruise next?", o: ["Australia and New Zealand", "South Pacific", "Asia", "Mediterranean", "Northern Europe", "Alaska", "Caribbean", "Antarctica", "World cruise"] },
+  { id: "often", multi: false, q: "How often do you cruise?", o: ["Planning my first", "Every couple of years", "Once a year", "More than once a year"] }
+];
+
+/* ---------- state ---------- */
+var LINES = [];
+var user = null, profile = null;
+var stamps = {};          /* official ship id -> true */
+var custom = {};          /* line id -> [{ id, name, year, nights }] */
+var info = {};            /* official ship id -> { year, nights } */
+var wishes = {};          /* official ship id -> true */
+var tiers = {};           /* line id -> the member's loyalty tier with that line */
+var GUEST_KEY = "swb-cruise-passport-guest-v2", ACH_KEY = "swb-cruise-passport-ach-v2";
+var achSeen = null, ready = false;
+var $view = document.getElementById("view");
+var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var pageAt = {}, turning = false, current = null, pendingEmail = "";
+
+function lsGet(k) { try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+function saveGuest() { if (!user) lsSet(GUEST_KEY, { stamps: stamps, custom: custom, info: info, wishes: wishes, tiers: tiers }); }
+function loadGuest() { var g = lsGet(GUEST_KEY) || {}; stamps = g.stamps || {}; custom = g.custom || {}; info = g.info || {}; wishes = g.wishes || {}; tiers = g.tiers || {}; }
+
+function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function byId(id) { for (var i = 0; i < LINES.length; i++) if (LINES[i].id === id) return LINES[i]; return null; }
+function hash(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+function initials(name) { return name.replace(/[^A-Za-z ]/g, "").split(" ").filter(function (w) { return w && !/^(of|the)$/i.test(w); }).map(function (w) { return w[0]; }).join("").slice(0, 3).toUpperCase(); }
+
+function buildFleet(rows) {
+  LINES = rows.filter(function (l) { return l.active !== false; }).sort(function (a, b) { return a.sort - b.sort; }).map(function (l) {
+    return { id: l.id, name: l.name, c: l.cover || "#2c3e50", finder: l.finder_id || 0,
+      ships: (l.ships || []).slice().sort(function (a, b) { return a.sort - b.sort; }).map(function (s) {
+        return { id: s.id, name: s.name, fid: s.finder_ship_id || 0, year: s.launch_year || 0,
+          tag: s.status === "new" ? "new" : s.status === "upcoming" ? "soon" : s.status === "retired" ? "retired" : "" };
+      }) };
+  });
+}
+function shipsOf(line) {
+  var out = line.ships.slice();
+  (custom[line.id] || []).forEach(function (c) { out.push({ id: "c" + c.id, cid: c.id, name: c.name, tag: "mine", fid: 0, ref: c }); });
+  return out;
+}
+function upcoming(ship) { return ship.tag === "soon"; }
+function sailed(ship) { return ship.tag === "mine" || !!stamps[ship.id]; }
+function infoOf(ship) { return ship.tag === "mine" ? { year: ship.ref.year || 0, nights: ship.ref.nights || 0 } : (info[ship.id] || { year: 0, nights: 0 }); }
+function sailLabel(ship) { var i = infoOf(ship), p = []; if (i.year) p.push(String(i.year)); if (i.nights) p.push(i.nights + (i.nights === 1 ? " night" : " nights")); return p.join(", "); }
+function findShip(id) { for (var i = 0; i < LINES.length; i++) for (var j = 0; j < LINES[i].ships.length; j++) if (String(LINES[i].ships[j].id) === String(id)) return { line: LINES[i], ship: LINES[i].ships[j], idx: j }; return null; }
+function lineUrl(line) { return line.finder ? SHARE + line.finder + "&destinationtype=All&sortColumn=departureDate&sortOrder=asc" : FINDER; }
+function shipUrl(line, ship) {
+  return line.finder && ship.fid ? SHARE + line.finder + "&destinationtype=All&ship=" + ship.fid + "&sortColumn=departureDate&sortOrder=asc" : lineUrl(line);
+}
+function lineStats(line) {
+  var ships = shipsOf(line).filter(function (s) { return !upcoming(s); });
+  var n = ships.filter(sailed).length;
+  return { total: ships.length, sailed: n, pct: ships.length ? Math.round(n / ships.length * 100) : 0 };
+}
+function tierOf(st) {
+  if (st.sailed < 1) return "";
+  var name = "Bronze";
+  for (var i = 0; i < TIERS.length; i++) if (TIERS[i][0] > 1 && st.pct >= TIERS[i][0]) name = TIERS[i][1];
+  return name;
+}
+function allStats() {
+  var s = { sailed: 0, total: 0, lines: 0, bestLine: 0, bestPct: 0, complete: 0, newSailed: 0, custom: 0, nights: 0, wishes: Object.keys(wishes).length, pct: {}, profile: !!(profile && profile.first_name) };
+  LINES.forEach(function (line) {
+    var st = lineStats(line);
+    s.sailed += st.sailed; s.total += st.total; if (st.sailed) s.lines++;
+    s.bestLine = Math.max(s.bestLine, st.sailed); s.bestPct = Math.max(s.bestPct, st.pct); if (st.total && st.pct === 100) s.complete++;
+    s.pct[line.id] = st.pct;
+    line.ships.forEach(function (sh) { if (sh.tag === "new" && stamps[sh.id]) s.newSailed++; });
+    s.custom += (custom[line.id] || []).length;
+    shipsOf(line).forEach(function (sh) { if (sailed(sh)) s.nights += infoOf(sh).nights || 0; });
+  });
+  return s;
+}
+function rankOf(n) {
+  var i = 0; for (var j = 0; j < RANKS.length; j++) if (n >= RANKS[j][0]) i = j;
+  var next = RANKS[i + 1] || null;
+  return { name: RANKS[i][1], next: next, pct: next ? Math.round((n - RANKS[i][0]) / (next[0] - RANKS[i][0]) * 100) : 100 };
+}
+
+/* ---------- toasts and achievements ---------- */
+var toastQ = [], toastBusy = false;
+function showToast() {
+  if (toastBusy || !toastQ.length) return;
+  toastBusy = true;
+  var t = document.getElementById("toast"), item = toastQ.shift();
+  t.className = item.plain ? "plain" : "";
+  document.getElementById("toast-t").textContent = item.text;
+  t.classList.add("show");
+  setTimeout(function () { t.classList.remove("show"); setTimeout(function () { toastBusy = false; showToast(); }, 350); }, item.plain ? 3600 : 2600);
+}
+function notify(text) { toastQ.push({ text: text, plain: true }); showToast(); }
+function unlocked() { var s = allStats(), u = {}; ACH.forEach(function (a) { if (a.ok(s)) u[a.id] = true; }); return u; }
+function checkAch(silent) {
+  var u = unlocked();
+  if (!achSeen) { achSeen = lsGet(ACH_KEY); if (!achSeen) { achSeen = u; silent = true; } }
+  ACH.forEach(function (a) { if (u[a.id] && !achSeen[a.id] && !silent) toastQ.push({ text: a.t }); });
+  achSeen = u; lsSet(ACH_KEY, u); showToast();
+}
+
+function emblem() {
+  var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100"); svg.setAttribute("aria-hidden", "true");
+  function add(tag, attrs) { var n = document.createElementNS(ns, tag); for (var a in attrs) n.setAttribute(a, attrs[a]); svg.appendChild(n); }
+  add("circle", { cx: 50, cy: 50, r: 46, fill: "none", stroke: "currentColor", "stroke-width": 2 });
+  add("circle", { cx: 50, cy: 50, r: 38, fill: "none", stroke: "currentColor", "stroke-width": 1, "stroke-dasharray": "2 4" });
+  add("polygon", { points: "50,10 57,43 90,50 57,57 50,90 43,57 10,50 43,43", fill: "currentColor" });
+  add("polygon", { points: "50,30 54,46 70,50 54,54 50,70 46,54 30,50 46,46", fill: "none", stroke: "rgba(0,0,0,.35)", "stroke-width": 1 });
+  return svg;
+}
+function logoImg(cls) { var i = el("img", cls || "brandmark"); i.src = "logo.png"; i.alt = "S.W. Black Travel"; return i; }
+
+/* ---------- cloud sync ---------- */
+function loadCloud() {
+  return Promise.all([
+    sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+    sb.from("stamps").select("ship_id,year_sailed,nights").eq("user_id", user.id).limit(5000),
+    sb.from("custom_ships").select("id,line_id,name,year_sailed,nights").eq("user_id", user.id).limit(1000),
+    sb.from("wishes").select("ship_id").eq("user_id", user.id).limit(5000),
+    sb.from("line_tiers").select("line_id,tier").eq("user_id", user.id).limit(500)
+  ]).then(function (r) {
+    for (var e = 0; e < r.length; e++) if (r[e].error) throw r[e].error;
+    var guest = lsGet(GUEST_KEY) || {};
+    profile = r[0].data || { id: user.id, onboarded: false };
+    stamps = {}; custom = {}; info = {}; wishes = {}; tiers = {};
+    r[1].data.forEach(function (x) { stamps[x.ship_id] = true; if (x.year_sailed || x.nights) info[x.ship_id] = { year: x.year_sailed || 0, nights: x.nights || 0 }; });
+    r[2].data.forEach(function (x) { (custom[x.line_id] = custom[x.line_id] || []).push({ id: x.id, name: x.name, year: x.year_sailed || 0, nights: x.nights || 0 }); });
+    r[3].data.forEach(function (x) { wishes[x.ship_id] = true; });
+    r[4].data.forEach(function (x) { tiers[x.line_id] = x.tier; });
+    /* carry over anything stamped before signing in on this device */
+    var jobs = [], newStamps = Object.keys(guest.stamps || {}).filter(function (id) { return !stamps[id] && /^\d+$/.test(id); });
+    if (newStamps.length) {
+      var gi = guest.info || {};
+      newStamps.forEach(function (id) { stamps[id] = true; if (gi[id]) info[id] = gi[id]; });
+      jobs.push(sb.from("stamps").upsert(newStamps.map(function (id) { return { user_id: user.id, ship_id: +id, year_sailed: (gi[id] && gi[id].year) || null, nights: (gi[id] && gi[id].nights) || null }; }), { onConflict: "user_id,ship_id", ignoreDuplicates: true }));
+    }
+    var newWishes = Object.keys(guest.wishes || {}).filter(function (id) { return !wishes[id] && /^\d+$/.test(id); });
+    if (newWishes.length) {
+      newWishes.forEach(function (id) { wishes[id] = true; });
+      jobs.push(sb.from("wishes").upsert(newWishes.map(function (id) { return { user_id: user.id, ship_id: +id }; }), { onConflict: "user_id,ship_id", ignoreDuplicates: true }));
+    }
+    Object.keys(guest.tiers || {}).forEach(function (lid) {
+      if (tiers[lid] || !byId(lid) || !guest.tiers[lid]) return;
+      tiers[lid] = guest.tiers[lid];
+      jobs.push(sb.from("line_tiers").upsert({ user_id: user.id, line_id: lid, tier: guest.tiers[lid] }, { onConflict: "user_id,line_id" }));
+    });
+    Object.keys(guest.custom || {}).forEach(function (lid) {
+      (guest.custom[lid] || []).forEach(function (c) {
+        var have = (custom[lid] || []).some(function (x) { return x.name.toLowerCase() === c.name.toLowerCase(); });
+        if (have || !byId(lid)) return;
+        jobs.push(sb.from("custom_ships").insert({ user_id: user.id, line_id: lid, name: c.name, year_sailed: c.year || null, nights: c.nights || null }).select("id,name").single().then(function (res) {
+          if (res.data) (custom[lid] = custom[lid] || []).push({ id: res.data.id, name: res.data.name, year: c.year || 0, nights: c.nights || 0 });
+        }));
+      });
+    });
+    lsDel(GUEST_KEY);
+    return Promise.all(jobs);
+  });
+}
+function setStamp(ship, on) {
+  var keep = info[ship.id];
+  if (on) stamps[ship.id] = true; else { delete stamps[ship.id]; delete info[ship.id]; }
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  var q = on ? sb.from("stamps").upsert({ user_id: user.id, ship_id: ship.id }, { onConflict: "user_id,ship_id", ignoreDuplicates: true })
+             : sb.from("stamps").delete().eq("user_id", user.id).eq("ship_id", ship.id);
+  return q.then(function (r) {
+    if (!r.error) return true;
+    if (on) delete stamps[ship.id]; else { stamps[ship.id] = true; if (keep) info[ship.id] = keep; }
+    notify("That stamp didn't save. Check your connection and try again.");
+    return false;
+  });
+}
+function addCustom(line, name) {
+  if (!user) {
+    var c = { id: "g" + Date.now(), name: name, year: 0, nights: 0 };
+    (custom[line.id] = custom[line.id] || []).push(c); saveGuest(); return Promise.resolve(c);
+  }
+  return sb.from("custom_ships").insert({ user_id: user.id, line_id: line.id, name: name }).select("id,name").single().then(function (r) {
+    if (r.error) { notify("That ship didn't save. Check your connection and try again."); return null; }
+    var c2 = { id: r.data.id, name: r.data.name, year: 0, nights: 0 }; (custom[line.id] = custom[line.id] || []).push(c2); return c2;
+  });
+}
+function removeCustom(line, ship) {
+  custom[line.id] = (custom[line.id] || []).filter(function (c) { return c.id !== ship.cid; });
+  if (!user) { saveGuest(); return Promise.resolve(); }
+  return sb.from("custom_ships").delete().eq("id", ship.cid).eq("user_id", user.id).then(function (r) { if (r.error) notify("That ship wasn't removed. Try again."); });
+}
+function setInfo(ship, year, nights) {
+  var mine = ship.tag === "mine", before = infoOf(ship);
+  if (mine) { ship.ref.year = year; ship.ref.nights = nights; } else info[ship.id] = { year: year, nights: nights };
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  var vals = { year_sailed: year || null, nights: nights || null };
+  var q = mine ? sb.from("custom_ships").update(vals).eq("id", ship.cid).eq("user_id", user.id) : sb.from("stamps").update(vals).eq("user_id", user.id).eq("ship_id", ship.id);
+  return q.then(function (r) {
+    if (!r.error) return true;
+    if (mine) { ship.ref.year = before.year; ship.ref.nights = before.nights; } else info[ship.id] = before;
+    notify("Those details didn't save. Check your connection and try again."); return false;
+  });
+}
+function setWish(ship, on) {
+  if (on) wishes[ship.id] = true; else delete wishes[ship.id];
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  var q = on ? sb.from("wishes").upsert({ user_id: user.id, ship_id: ship.id }, { onConflict: "user_id,ship_id", ignoreDuplicates: true })
+             : sb.from("wishes").delete().eq("user_id", user.id).eq("ship_id", ship.id);
+  return q.then(function (r) {
+    if (!r.error) return true;
+    if (on) delete wishes[ship.id]; else wishes[ship.id] = true;
+    notify("Your wish list didn't save. Check your connection and try again."); return false;
+  });
+}
+function setTier(line, tier) {
+  var before = tiers[line.id];
+  if (tier) tiers[line.id] = tier; else delete tiers[line.id];
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  var q = tier ? sb.from("line_tiers").upsert({ user_id: user.id, line_id: line.id, tier: tier, updated_at: new Date().toISOString() }, { onConflict: "user_id,line_id" })
+               : sb.from("line_tiers").delete().eq("user_id", user.id).eq("line_id", line.id);
+  return q.then(function (r) {
+    if (!r.error) return true;
+    if (before) tiers[line.id] = before; else delete tiers[line.id];
+    notify("Your tier didn't save. Check your connection and try again."); return false;
+  });
+}
+function sendEnquiry(line, ship, message) {
+  return sb.from("enquiries").insert({ user_id: user.id, ship_id: ship.id, message: message || null }).then(function (r) {
+    if (r.error) return false;
+    var h = CFG.hubspot || {};
+    if (h.portalId && h.enquiryFormId && user.email) {
+      var f = h.fields || {}, fields = [{ name: "email", value: user.email }, { name: "firstname", value: (profile && profile.first_name) || "" }];
+      if (f.enquiryShip) fields.push({ name: f.enquiryShip, value: ship.name + " (" + line.name + ")" });
+      if (f.enquiryMessage && message) fields.push({ name: f.enquiryMessage, value: message });
+      fetch("https://api.hsforms.com/submissions/v3/integration/submit/" + encodeURIComponent(h.portalId) + "/" + encodeURIComponent(h.enquiryFormId), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: fields, context: { pageUri: location.href.split("#")[0], pageName: "Cruise Passport enquiry" } })
+      }).catch(function () {});
+    }
+    return true;
+  });
+}
+function hubspotSubmit(p) {
+  var h = CFG.hubspot || {};
+  if (!h.portalId || !h.formId || !p.email) return Promise.resolve(false);
+  var f = h.fields || {}, fav = byId(p.fav_line), fields = [{ name: "email", value: p.email }, { name: "firstname", value: p.first_name || "" }];
+  function add(name, value) { if (name && value) fields.push({ name: name, value: value }); }
+  add(f.favouriteLine, fav ? fav.name : ""); add(f.cruiseStyle, (p.style || []).join(";")); add(f.travelParty, p.party);
+  add(f.nextDestinations, (p.next_dest || []).join(";")); add(f.cruiseFrequency, p.often);
+  return fetch("https://api.hsforms.com/submissions/v3/integration/submit/" + encodeURIComponent(h.portalId) + "/" + encodeURIComponent(h.formId), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: fields, context: { pageUri: location.href.split("#")[0], pageName: "Cruise Passport" } })
+  }).then(function (r) { return r.ok; }).catch(function () { return false; });
+}
+
+/* ---------- home ---------- */
+function renderHome() {
+  var s = allStats(), r = rankOf(s.sailed);
+  if (!user) {
+    var b = el("div", "banner");
+    b.appendChild(el("p", "", configured ? "You're browsing as a guest. Sign in to save your passports and pick them up on any device." : "Preview mode. Stamps are saved on this device only until accounts are switched on."));
+    if (configured) { var ba = el("a", "btn", "Sign in"); ba.href = "#signin"; b.appendChild(ba); }
+    $view.appendChild(b);
+  }
+  var hero = el("section", "hero");
+  hero.appendChild(el("h1", "", profile && profile.first_name ? profile.first_name + ", here are your passports" : "One passport for every cruise line"));
+  hero.appendChild(el("p", "", "Open a passport, turn the pages and stamp every ship you have sailed on. Fill a fleet to earn its top tier."));
+  var rank = el("div", "rank"), row = el("div", "rank-row");
+  row.appendChild(el("span", "rank-name", r.name));
+  row.appendChild(el("span", "rank-next", r.next ? (r.next[0] - s.sailed) + " more to reach " + r.next[1] : "Top rank reached"));
+  rank.appendChild(row);
+  var m = el("div", "meter"), mi = el("i"); mi.style.width = r.pct + "%"; m.appendChild(mi); rank.appendChild(m);
+  var tally = el("div", "tally"), un = unlocked();
+  [[s.sailed, "Ships stamped"], [s.lines, "Cruise lines"], [s.nights, "Nights at sea"]].forEach(function (x) {
+    var d = el("div"); d.appendChild(el("b", "", String(x[0]))); d.appendChild(el("span", "", x[1])); tally.appendChild(d);
+  });
+  rank.appendChild(tally);
+  if (s.sailed) { var shb = el("a", "btn ghost", "Share my passport"); shb.href = "#share"; shb.style.marginTop = "14px"; rank.appendChild(shb); }
+  hero.appendChild(rank); $view.appendChild(hero);
+  installBanner();
+
+  var sh = el("div", "section-h"); sh.appendChild(el("h2", "", "Find a ship")); $view.appendChild(sh);
+  var search = el("input"); search.id = "search"; search.type = "search"; search.placeholder = "Type a ship name"; search.setAttribute("aria-label", "Find a ship"); search.autocomplete = "off";
+  var results = el("ul", "results");
+  search.addEventListener("input", function () {
+    var q = search.value.trim().toLowerCase(); results.textContent = "";
+    if (q.length < 2) return;
+    var n = 0;
+    LINES.forEach(function (line) {
+      shipsOf(line).forEach(function (ship, i) {
+        if (n >= 8 || ship.name.toLowerCase().indexOf(q) === -1) return;
+        n++;
+        var li = el("li"), bt = el("button"); bt.type = "button";
+        bt.appendChild(document.createTextNode(ship.name)); bt.appendChild(el("small", "", line.name + " passport"));
+        bt.addEventListener("click", function () { pageAt[line.id] = 1 + Math.floor(i / PER_PAGE); location.hash = "#line-" + line.id; });
+        li.appendChild(bt); results.appendChild(li);
+      });
+    });
+    if (!n) results.appendChild(el("li", "note", "No ship by that name. Open the cruise line's passport and add it on the last page."));
+  });
+  $view.appendChild(search); $view.appendChild(results);
+
+  var wl = Object.keys(wishes).map(findShip).filter(Boolean);
+  if (wl.length) {
+    var wh = el("div", "section-h"); wh.appendChild(el("h2", "", "Your wish list")); $view.appendChild(wh);
+    var wul = el("ul", "results");
+    wl.forEach(function (w) {
+      var li = el("li"), bt = el("button"); bt.type = "button";
+      bt.appendChild(document.createTextNode("\u2605 " + w.ship.name)); bt.appendChild(el("small", "", w.line.name + (upcoming(w.ship) ? ", " + (w.ship.year ? "coming " + w.ship.year : "coming soon") : "")));
+      bt.addEventListener("click", function () { openSheet(w.line, w.ship); });
+      li.appendChild(bt); wul.appendChild(li);
+    });
+    $view.appendChild(wul);
+  }
+  var ah = el("div", "section-h"); ah.appendChild(el("h2", "", "Achievements"));
+  var al = el("a", "", "See all (" + Object.keys(un).length + "/" + ACH.length + ")"); al.href = "#achievements"; ah.appendChild(al); $view.appendChild(ah);
+  var strip = el("div", "strip");
+  ACH.forEach(function (a) { var d = el("span", "disc" + (un[a.id] ? "" : " locked"), a.g); d.title = a.t; strip.appendChild(d); });
+  $view.appendChild(strip);
+
+  var ph = el("div", "section-h"); ph.appendChild(el("h2", "", "Choose a passport")); $view.appendChild(ph);
+  var shelf = el("div", "shelf"), fav = profile && profile.fav_line;
+  LINES.slice().sort(function (a, b) { return (b.id === fav) - (a.id === fav); }).forEach(function (line) {
+    var st = lineStats(line), a = el("a", "cover"); a.href = "#line-" + line.id; a.style.setProperty("--c", line.c);
+    a.setAttribute("aria-label", line.name + " passport, " + st.sailed + " of " + st.total + " ships stamped");
+    if (line.id === fav) a.appendChild(el("span", "fav", "Your favourite"));
+    a.appendChild(el("span", "pp", "Passport")); a.appendChild(emblem()); a.appendChild(el("span", "ln", line.name));
+    var cp = el("span", "cp"), mm = el("span", "meter"), ii = el("i"); mm.style.display = "block"; ii.style.width = st.pct + "%"; mm.appendChild(ii); cp.appendChild(mm);
+    cp.appendChild(el("span", "", st.sailed + "/" + st.total + (st.sailed ? "  " + tierOf(st) : "")));
+    a.appendChild(cp); shelf.appendChild(a);
+  });
+  $view.appendChild(shelf);
+
+  var cta = el("div", "cta"), cl = logoImg(); cl.style.marginBottom = "12px"; cta.appendChild(cl);
+  cta.appendChild(el("p", "", "Ready for your next stamp? Search over 50,000 cruises all around the world."));
+  var ca = el("a", "btn", "Open the cruise finder"); ca.href = FINDER; ca.target = "_blank"; ca.rel = "noopener"; cta.appendChild(ca);
+  $view.appendChild(cta);
+}
+
+/* ---------- passport ---------- */
+function pagesOf(line) {
+  var ships = shipsOf(line), pages = [{ type: "id" }];
+  for (var i = 0; i < ships.length; i += PER_PAGE) pages.push({ type: "ships", ships: ships.slice(i, i + PER_PAGE) });
+  pages.push({ type: "add" });
+  return pages;
+}
+function buildSlot(line, ship, hit) {
+  var on = sailed(ship), soon = upcoming(ship), mine = ship.tag === "mine";
+  var slot = el("div", "slot"), b = el("button", "stampbtn"); b.type = "button";
+  if (soon) { b.disabled = true; b.appendChild(el("span", "blank", ship.year ? "Launches " + ship.year : "Coming soon")); }
+  else if (on) {
+    var h = hash(line.id + "|" + ship.name), ink = el("span", "ink s" + (h % 3) + (hit ? " hit" : ""));
+    ink.style.setProperty("--i", INKS[(h >> 3) % INKS.length]); ink.style.setProperty("--r", ((h >> 6) % 25 - 12) + "deg");
+    ink.appendChild(el("small", "", "Sailed")); ink.appendChild(el("b", "", initials(line.name))); ink.appendChild(el("small", "", "S.W. Black"));
+    b.appendChild(ink);
+    if (mine) b.disabled = true; else { b.setAttribute("aria-pressed", "true"); b.setAttribute("aria-label", "Remove stamp for " + ship.name); }
+  } else { b.appendChild(el("span", "blank", "Tap to stamp")); b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "Stamp " + ship.name); }
+  if (!soon && !mine) b.addEventListener("click", function () {
+    var want = !stamps[ship.id];
+    var p = setStamp(ship, want);
+    slot.replaceWith(slot = buildSlot(line, ship, want)); updateHead(line); checkAch();
+    p.then(function (ok) { if (!ok && slot.isConnected) { slot.replaceWith(buildSlot(line, ship, false)); updateHead(line); } });
+  });
+  slot.appendChild(b);
+  slot.appendChild(el("span", "nm", ship.name));
+  if (on && sailLabel(ship)) slot.appendChild(el("span", "when", sailLabel(ship)));
+  if (wishes[ship.id]) slot.appendChild(el("span", "tag wish", "\u2605 Wish list"));
+  if (ship.tag === "new") slot.appendChild(el("span", "tag new", "New ship"));
+  else if (soon) slot.appendChild(el("span", "tag soon", ship.year ? "Coming " + ship.year : "Coming soon"));
+  else if (ship.tag === "retired") slot.appendChild(el("span", "tag soon", "Left the fleet"));
+  else if (mine) {
+    slot.appendChild(el("span", "tag mine", "Added by you"));
+    var rm = el("button", "linkbtn", "Remove ship"); rm.type = "button";
+    rm.addEventListener("click", function () { removeCustom(line, ship).then(function () { checkAch(true); if (current === line) renderPassport(line, true); }); });
+    slot.appendChild(rm);
+  }
+  if (!mine && ship.tag !== "retired") {
+    var a = el("a", "", "Find sailings"); a.href = shipUrl(line, ship); a.target = "_blank"; a.rel = "noopener"; a.setAttribute("aria-label", "Find sailings for " + ship.name);
+    slot.appendChild(a);
+  }
+  var more = el("button", "linkbtn", on ? "Year, nights and more" : "Wish list and more"); more.type = "button";
+  more.setAttribute("aria-label", "More options for " + ship.name);
+  more.addEventListener("click", function () { openSheet(line, ship); });
+  slot.appendChild(more);
+  return slot;
+}
+function mrz(line, st) {
+  var nm = ((profile && profile.first_name) || "GUEST").toUpperCase().replace(/[^A-Z ]/g, "").replace(/ +/g, "<");
+  var l1 = "P<SWB" + nm + "<<" + line.name.toUpperCase().replace(/[^A-Z ]/g, "").replace(/ +/g, "<");
+  var l2 = line.id.toUpperCase() + String(st.sailed).padStart(3, "0") + "<" + String(st.total).padStart(3, "0") + "<" + String(st.pct).padStart(3, "0") + "PCT";
+  while (l1.length < 40) l1 += "<"; while (l2.length < 40) l2 += "<";
+  return [l1.slice(0, 40), l2.slice(0, 40)];
+}
+function buildPage(line, idx) {
+  var pages = pagesOf(line), pg = pages[idx], st = lineStats(line);
+  var page = el("section", "page"); page.setAttribute("aria-label", "Page " + (idx + 1) + " of " + pages.length);
+  var head = el("div", "pg-h");
+  head.appendChild(el("b", "", pg.type === "id" ? "Passport holder" : pg.type === "add" ? "Past ships" : "Ships"));
+  head.appendChild(el("span", "", String(idx + 1).padStart(2, "0") + " / " + String(pages.length).padStart(2, "0")));
+  page.appendChild(head);
+  if (pg.type === "id") {
+    var name = (profile && profile.first_name) || "Guest";
+    var g = el("div", "idgrid"); g.appendChild(el("div", "photo", name.charAt(0).toUpperCase()));
+    var f = el("div", "fields");
+    [["Name", name, 1], ["Issued by", "S.W. Black Travel", 1], ["Cruise line", line.name, 1], ["Ships stamped", st.sailed + " of " + st.total, 0], ["Fleet covered", st.pct + "%", 0]].forEach(function (x) {
+      var d = el("div", x[2] ? "full" : ""); d.appendChild(el("small", "", x[0])); d.appendChild(el("b", "", x[1])); f.appendChild(d);
+    });
+    g.appendChild(f); page.appendChild(g);
+    var tierRow = el("div", "tiers"), mine = st.sailed ? tierOf(st) : "", reached = true;
+    TIERS.forEach(function (t) { tierRow.appendChild(el("span", mine && reached ? "on" : "", t[1] + (t[0] > 1 ? " " + t[0] + "%" : ""))); if (t[1] === mine) reached = false; });
+    page.appendChild(tierRow);
+    page.appendChild(el("p", "idnote", st.sailed ? "Turn the page to keep stamping. Each tier unlocks as you cover more of the fleet." : "No stamps yet. Turn the page and stamp the first ship you sailed on."));
+    var tf = el("form", "tierform"), tl = el("label", "", "Your " + line.name + " loyalty tier"); tl.htmlFor = "tier-in";
+    var ti = el("input"); ti.id = "tier-in"; ti.type = "text"; ti.maxLength = 40; ti.placeholder = "For example Gold or Diamond"; ti.value = tiers[line.id] || ""; ti.autocomplete = "off";
+    var tb = el("button", "btn dark sm", "Save"); tb.type = "submit";
+    tf.appendChild(tl); tf.appendChild(ti); tf.appendChild(tb);
+    tf.addEventListener("submit", function (e) { e.preventDefault(); tb.disabled = true; setTier(line, ti.value.trim()).then(function (ok) { tb.disabled = false; if (ok) notify("Loyalty tier saved."); }); });
+    page.appendChild(tf);
+    if (!user && configured) { var pa = el("a", "btn dark", "Sign in to put your name on it"); pa.href = "#signin"; page.appendChild(pa); }
+    page.appendChild(logoImg());
+    var z = mrz(line, st), mz = el("div", "mrz"); mz.setAttribute("aria-hidden", "true");
+    mz.appendChild(document.createTextNode(z[0])); mz.appendChild(el("br")); mz.appendChild(document.createTextNode(z[1])); page.appendChild(mz);
+  } else if (pg.type === "ships") {
+    var slots = el("div", "slots");
+    pg.ships.forEach(function (ship) { slots.appendChild(buildSlot(line, ship, false)); });
+    page.appendChild(slots);
+  } else {
+    var form = el("form", "addform");
+    form.appendChild(el("p", "", "Sailed on a " + line.name + " ship that has since left the fleet? Add it and it gets its own stamp."));
+    var lab = el("label", "", "Ship name"); lab.htmlFor = "add-ship"; lab.style.fontSize = "13px"; form.appendChild(lab);
+    var inp = el("input"); inp.id = "add-ship"; inp.type = "text"; inp.maxLength = 60; inp.autocomplete = "off"; form.appendChild(inp);
+    var go = el("button", "btn dark", "Add and stamp"); go.type = "submit"; form.appendChild(go);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = inp.value.trim().replace(/\s+/g, " "); if (!v) return;
+      var all = shipsOf(line), i = -1;
+      all.forEach(function (s, j) { if (s.name.toLowerCase() === v.toLowerCase()) i = j; });
+      function show(idx2) { pageAt[line.id] = 1 + Math.floor(idx2 / PER_PAGE); checkAch(); if (current === line) renderPassport(line, true); }
+      if (i !== -1) { if (!upcoming(all[i]) && !sailed(all[i])) setStamp(all[i], true); show(i); return; }
+      go.disabled = true;
+      addCustom(line, v).then(function (c) { go.disabled = false; if (c) show(shipsOf(line).length - 1); });
+    });
+    page.appendChild(form);
+    var fa = el("a", "btn dark", "Find " + line.name + " sailings"); fa.href = lineUrl(line); fa.target = "_blank"; fa.rel = "noopener"; fa.style.marginTop = "auto"; page.appendChild(fa);
+  }
+  return page;
+}
+function updateHead(line) {
+  var st = lineStats(line), ring = document.getElementById("ring"), sub = document.getElementById("psub");
+  if (!ring) return;
+  ring.style.setProperty("--p", st.pct); ring.firstChild.textContent = st.pct + "%";
+  sub.textContent = st.sailed + " of " + st.total + " ships stamped";
+  if (st.sailed) { sub.appendChild(document.createTextNode("  ")); sub.appendChild(el("b", "", tierOf(st))); }
+}
+function showPage(line, idx, dir) {
+  var book = document.getElementById("book"), pages = pagesOf(line);
+  idx = Math.max(0, Math.min(pages.length - 1, idx)); pageAt[line.id] = idx;
+  var old = book.querySelector(".page.current"), node = buildPage(line, idx); node.classList.add("current");
+  document.getElementById("pcount").textContent = "Page " + (idx + 1) + " of " + pages.length;
+  document.getElementById("prev").disabled = idx === 0; document.getElementById("next").disabled = idx === pages.length - 1;
+  if (!old || !dir || reduced) { if (old) old.remove(); book.appendChild(node); return; }
+  turning = true; old.classList.remove("current");
+  if (dir > 0) { book.insertBefore(node, old); old.classList.add("turn-out"); }
+  else { book.appendChild(node); node.classList.add("turn-in"); }
+  setTimeout(function () { old.remove(); node.classList.remove("turn-in"); turning = false; }, 620);
+}
+function turn(dir) {
+  if (turning || !current) return;
+  var idx = (pageAt[current.id] || 0) + dir;
+  if (idx < 0 || idx >= pagesOf(current).length) return;
+  showPage(current, idx, dir);
+}
+function renderPassport(line, noCover) {
+  current = line; $view.textContent = "";
+  var back = el("a", "back", "\u2190 All passports"); back.href = "#home"; $view.appendChild(back);
+  var head = el("div", "phead"), left = el("div");
+  left.appendChild(el("h1", "", line.name));
+  var sub = el("p"); sub.id = "psub"; left.appendChild(sub); head.appendChild(left);
+  var ring = el("div", "ring"); ring.id = "ring"; ring.appendChild(el("span", "", "0%")); head.appendChild(ring);
+  $view.appendChild(head);
+  var book = el("div", "book"); book.id = "book"; $view.appendChild(book);
+  var tr = el("div", "turner");
+  var prev = el("button", "btn ghost", "\u2190 Back"); prev.id = "prev"; prev.type = "button"; prev.addEventListener("click", function () { turn(-1); });
+  var cnt = el("span"); cnt.id = "pcount";
+  var next = el("button", "btn", "Turn page \u2192"); next.id = "next"; next.type = "button"; next.addEventListener("click", function () { turn(1); });
+  tr.appendChild(prev); tr.appendChild(cnt); tr.appendChild(next); $view.appendChild(tr);
+  var jump = el("div", "jump"), jl = el("label", "", "Jump to a ship"); jl.htmlFor = "jump";
+  var sel = el("select"); sel.id = "jump";
+  var o0 = el("option", "", "Choose a ship"); o0.value = ""; sel.appendChild(o0);
+  shipsOf(line).forEach(function (s, i) { var o = el("option", "", s.name); o.value = String(1 + Math.floor(i / PER_PAGE)); sel.appendChild(o); });
+  sel.addEventListener("change", function () { if (sel.value === "" || turning) return; var t = +sel.value, c = pageAt[line.id] || 0; if (t !== c) showPage(line, t, t > c ? 1 : -1); sel.value = ""; });
+  jump.appendChild(jl); jump.appendChild(sel); $view.appendChild(jump);
+  var x0 = null;
+  book.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+  book.addEventListener("touchend", function (e) { if (x0 == null) return; var dx = e.changedTouches[0].clientX - x0; x0 = null; if (dx < -50) turn(1); else if (dx > 50) turn(-1); }, { passive: true });
+  updateHead(line);
+  showPage(line, pageAt[line.id] || 0, 0);
+  if (!noCover && !reduced) {
+    var cov = el("section", "page leather cover-open"); cov.style.setProperty("--c", line.c); cov.setAttribute("aria-hidden", "true");
+    cov.appendChild(el("span", "pp", "Passport")); cov.appendChild(emblem()); cov.appendChild(el("span", "ln", line.name));
+    var ci = logoImg(); ci.alt = ""; cov.appendChild(ci);
+    book.appendChild(cov); turning = true;
+    setTimeout(function () { cov.remove(); turning = false; }, 920);
+  }
+}
+document.addEventListener("keydown", function (e) {
+  if (!current || !document.getElementById("book")) return;
+  var t = e.target && e.target.tagName; if (t === "INPUT" || t === "SELECT" || t === "TEXTAREA") return;
+  if (e.key === "ArrowRight") turn(1); else if (e.key === "ArrowLeft") turn(-1);
+});
+
+/* ---------- ship sheet: sailing details, wish list, enquiry ---------- */
+var sheetOpen = null;
+function closeSheet() {
+  if (!sheetOpen) return;
+  var s = sheetOpen; sheetOpen = null; s.back.remove();
+  if (current && document.getElementById("book")) { showPage(current, pageAt[current.id] || 0, 0); updateHead(current); } else route();
+  if (s.focus && s.focus.isConnected) s.focus.focus();
+}
+function openSheet(line, ship) {
+  if (sheetOpen) closeSheet();
+  var back = el("div", "sheet-back"), sh = el("div", "sheet"); sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", ship.name);
+  sheetOpen = { back: back, focus: document.activeElement };
+  function draw() {
+    sh.textContent = "";
+    var on = sailed(ship), soon = upcoming(ship), mine = ship.tag === "mine", gone = ship.tag === "retired";
+    var x = el("button", "sheet-x", "Close"); x.type = "button"; x.addEventListener("click", closeSheet); sh.appendChild(x);
+    sh.appendChild(el("small", "sheet-line", line.name));
+    sh.appendChild(el("h2", "", ship.name));
+    if (soon) sh.appendChild(el("p", "sheet-note", ship.year ? "Launches in " + ship.year + ". You can stamp it once it's sailing." : "Coming soon. You can stamp it once it's sailing."));
+    if (on) {
+      var f = el("form", "sheet-form"), i = infoOf(ship);
+      f.appendChild(el("h3", "", "Your time on board"));
+      var l1 = el("label", "", "Year you last sailed on her"); l1.htmlFor = "sh-year";
+      var ys = el("select"); ys.id = "sh-year"; var o0 = el("option", "", "Not sure"); o0.value = ""; ys.appendChild(o0);
+      for (var y = new Date().getFullYear(); y >= 1970; y--) { var o = el("option", "", String(y)); o.value = String(y); ys.appendChild(o); }
+      ys.value = i.year ? String(i.year) : "";
+      var l2 = el("label", "", "Total nights on board (all sailings)"); l2.htmlFor = "sh-nights";
+      var ni = el("input"); ni.id = "sh-nights"; ni.type = "number"; ni.min = "1"; ni.max = "2000"; ni.inputMode = "numeric"; ni.value = i.nights || "";
+      var sv = el("button", "btn dark", "Save"); sv.type = "submit";
+      f.appendChild(l1); f.appendChild(ys); f.appendChild(l2); f.appendChild(ni); f.appendChild(sv);
+      f.addEventListener("submit", function (e) {
+        e.preventDefault(); sv.disabled = true;
+        var n = Math.max(0, Math.min(2000, parseInt(ni.value, 10) || 0));
+        setInfo(ship, ys.value ? +ys.value : 0, n).then(function (ok) { sv.disabled = false; if (ok) { notify("Saved."); checkAch(); } });
+      });
+      sh.appendChild(f);
+    } else if (!soon) {
+      var st = el("button", "btn dark", "Stamp this ship"); st.type = "button";
+      st.addEventListener("click", function () { setStamp(ship, true).then(function () { checkAch(); draw(); }); });
+      sh.appendChild(st);
+    }
+    if (!mine && !gone) {
+      var w = el("button", "btn " + (wishes[ship.id] ? "dark" : "gold"), wishes[ship.id] ? "\u2605 On your wish list. Tap to remove" : "\u2606 Add to my wish list"); w.type = "button";
+      w.addEventListener("click", function () { w.disabled = true; setWish(ship, !wishes[ship.id]).then(function () { checkAch(); draw(); }); });
+      sh.appendChild(w);
+      var a = el("a", "btn dark", "Find sailings"); a.href = shipUrl(line, ship); a.target = "_blank"; a.rel = "noopener"; sh.appendChild(a);
+      var ef = el("form", "sheet-form");
+      ef.appendChild(el("h3", "", "Ask S.W. Black Travel about this ship"));
+      if (!configured) ef.appendChild(el("p", "sheet-note", "Enquiries switch on when the app goes live."));
+      else if (!user) { ef.appendChild(el("p", "sheet-note", "Sign in and we can reply to you directly.")); var si = el("a", "btn dark", "Sign in to enquire"); si.href = "#signin"; si.addEventListener("click", function () { sheetOpen.back.remove(); sheetOpen = null; }); ef.appendChild(si); }
+      else {
+        var ml = el("label", "", "Anything we should know? Dates, cabin type, who's travelling (optional)"); ml.htmlFor = "sh-msg";
+        var ta = el("textarea"); ta.id = "sh-msg"; ta.rows = 3; ta.maxLength = 1000;
+        var eb = el("button", "btn dark", "Send my enquiry"); eb.type = "submit";
+        var note = el("p", "sheet-note", "We'll reply to " + (user.email || "your email") + ".");
+        ef.appendChild(ml); ef.appendChild(ta); ef.appendChild(eb); ef.appendChild(note);
+        ef.addEventListener("submit", function (e) {
+          e.preventDefault(); eb.disabled = true;
+          sendEnquiry(line, ship, ta.value.trim()).then(function (ok) {
+            if (!ok) { eb.disabled = false; note.textContent = "That didn't send. Check your connection and try again."; return; }
+            ef.textContent = ""; ef.appendChild(el("h3", "", "Enquiry sent")); ef.appendChild(el("p", "sheet-note", "Thanks. We'll be in touch at " + (user.email || "your email") + " about " + ship.name + "."));
+          });
+        });
+      }
+      sh.appendChild(ef);
+    }
+    x.focus();
+  }
+  back.appendChild(sh); document.body.appendChild(back); draw();
+  back.addEventListener("click", function (e) { if (e.target === back) closeSheet(); });
+}
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheetOpen) closeSheet(); });
+
+/* ---------- share card ---------- */
+function drawCard() {
+  var W = 1080, H = 1350, c = document.createElement("canvas"); c.width = W; c.height = H;
+  var x = c.getContext("2d"), s = allStats(), r = rankOf(s.sailed);
+  var g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#2c3e50"); g.addColorStop(1, "#16212c"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.strokeStyle = "#b09a66"; x.lineWidth = 4; x.strokeRect(40, 40, W - 80, H - 80); x.lineWidth = 1; x.strokeRect(56, 56, W - 112, H - 112);
+  x.textAlign = "center"; x.fillStyle = "#d8c690";
+  function sp(text, y, size, gap) { x.font = "700 " + size + "px Lato, Arial, sans-serif"; var t = text.split("").join(String.fromCharCode(8202).repeat(gap)); x.fillText(t, W / 2, y); }
+  sp("CRUISE PASSPORT", 400, 34, 6);
+  x.fillStyle = "#ffffff"; x.font = "800 84px 'League Spartan', Arial, sans-serif";
+  var nm = profile && profile.first_name ? profile.first_name.toUpperCase() : "MY PASSPORT"; if (nm.length > 16) nm = nm.slice(0, 16);
+  x.fillText(nm, W / 2, 500);
+  x.fillStyle = "#d8c690"; x.font = "700 64px 'League Spartan', Arial, sans-serif"; x.fillText(r.name, W / 2, 590);
+  var cols = [[s.sailed, "SHIPS"], [s.lines, "CRUISE LINES"], s.nights ? [s.nights, "NIGHTS AT SEA"] : [Object.keys(unlocked()).length, "ACHIEVEMENTS"]];
+  cols.forEach(function (col, i) {
+    var cx = W / 2 + (i - 1) * 300;
+    x.fillStyle = "#ffffff"; x.font = "800 120px 'League Spartan', Arial, sans-serif"; x.fillText(String(col[0]), cx, 790);
+    x.fillStyle = "#b09a66"; x.font = "700 24px Lato, Arial, sans-serif"; x.fillText(col[1], cx, 835);
+  });
+  x.strokeStyle = "rgba(176,154,102,.5)"; x.beginPath(); x.moveTo(160, 890); x.lineTo(W - 160, 890); x.stroke();
+  var top = LINES.map(function (l) { return { l: l, st: lineStats(l) }; }).filter(function (o) { return o.st.sailed; }).sort(function (a, b) { return b.st.sailed - a.st.sailed; }).slice(0, 3);
+  top.forEach(function (o, i) {
+    var y = 960 + i * 78;
+    x.textAlign = "left"; x.fillStyle = "#ffffff"; x.font = "700 38px Lato, Arial, sans-serif"; x.fillText(o.l.name.length > 26 ? o.l.name.slice(0, 25) + "." : o.l.name, 160, y);
+    x.textAlign = "right"; x.fillStyle = "#d8c690"; x.fillText(o.st.sailed + " of " + o.st.total + "  " + tierOf(o.st), W - 160, y);
+  });
+  x.textAlign = "center"; x.fillStyle = "#9fb0bf"; x.font = "400 28px 'Open Sans', Arial, sans-serif";
+  x.fillText("Stamp the ships you've sailed: " + (CFG.shareUrl || location.host + location.pathname.replace(/index\.html$/, "")).replace(/^https?:\/\//, "").replace(/\/$/, ""), W / 2, H - 110);
+  return new Promise(function (res) {
+    var img = new Image(); img.onload = function () { var w = 560, h = w * img.height / img.width; x.drawImage(img, (W - w) / 2, 110, w, h); res(c); }; img.onerror = function () { res(c); }; img.src = "logo.png";
+  });
+}
+function renderShare() {
+  var f = el("div", "form");
+  f.appendChild(el("h1", "", "Share my passport"));
+  f.appendChild(el("p", "note", "A card with your rank and totals, sized for Facebook and Instagram."));
+  var holder = el("div", "sharecard"); holder.appendChild(el("p", "note", "Drawing your card...")); f.appendChild(holder);
+  var acts = el("div", "acts"); f.appendChild(acts); var msg = el("p", "note"); f.appendChild(msg); $view.appendChild(f);
+  var fonts = document.fonts && document.fonts.load ? Promise.all([document.fonts.load("800 84px 'League Spartan'"), document.fonts.load("700 38px Lato")]).catch(function () {}) : Promise.resolve();
+  fonts.then(drawCard).then(function (c) {
+    holder.textContent = ""; var im = el("img"); im.alt = "Your Cruise Passport share card"; im.src = c.toDataURL("image/png"); holder.appendChild(im);
+    c.toBlob(function (blob) {
+      if (!blob) return;
+      var file = new File([blob], "my-cruise-passport.png", { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        var sb1 = el("button", "btn", "Share"); sb1.type = "button";
+        sb1.addEventListener("click", function () { navigator.share({ files: [file], title: "My Cruise Passport", text: "My Cruise Passport from S.W. Black Travel" }).catch(function () {}); });
+        acts.appendChild(sb1);
+      }
+      var dl = el("a", "btn ghost", "Save image"); dl.href = URL.createObjectURL(blob); dl.download = "my-cruise-passport.png"; acts.appendChild(dl);
+      msg.textContent = "If the buttons don't work in this browser, press and hold the image to save it.";
+    }, "image/png");
+  });
+}
+
+/* ---------- install as a phone app ---------- */
+var INSTALL_KEY = "swb-cruise-passport-install", deferredInstall = null;
+window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); deferredInstall = e; if (ready && !current && !sheetOpen && /^(#home)?$/.test(location.hash)) route(); });
+function installBanner() {
+  var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone;
+  if (standalone || lsGet(INSTALL_KEY)) return;
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
+  if (!deferredInstall && !ios) return;
+  var b = el("div", "banner"); b.style.marginTop = "14px";
+  b.appendChild(el("p", "", deferredInstall ? "Put Cruise Passport on your phone's home screen." : "Add Cruise Passport to your home screen: tap the Share button, then Add to Home Screen."));
+  var acts = el("div", "acts");
+  if (deferredInstall) { var ib = el("button", "btn sm", "Install"); ib.type = "button"; ib.addEventListener("click", function () { var d = deferredInstall; deferredInstall = null; d.prompt(); b.remove(); }); acts.appendChild(ib); }
+  var nb = el("button", "btn ghost sm", "Not now"); nb.type = "button"; nb.addEventListener("click", function () { lsSet(INSTALL_KEY, 1); b.remove(); }); acts.appendChild(nb);
+  b.appendChild(acts); $view.appendChild(b);
+}
+if ("serviceWorker" in navigator && window.top === window.self && /^https?:$/.test(location.protocol)) {
+  window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+}
+
+/* ---------- achievements ---------- */
+function renderAch() {
+  var s = allStats(), r = rankOf(s.sailed), un = unlocked();
+  var f = el("div", "form"); f.style.maxWidth = "none";
+  f.appendChild(el("h1", "", "Achievements"));
+  f.appendChild(el("p", "note", "Rank: " + r.name + ". " + Object.keys(un).length + " of " + ACH.length + " unlocked."));
+  var grid = el("div", "medals");
+  ACH.forEach(function (a) {
+    var m = el("div", "medal" + (un[a.id] ? "" : " locked"));
+    m.appendChild(el("span", "disc", a.g));
+    var d = el("div"); d.appendChild(el("b", "", a.t)); d.appendChild(el("span", "", un[a.id] ? "Unlocked" : a.d)); m.appendChild(d); grid.appendChild(m);
+  });
+  f.appendChild(grid);
+  var sh = el("div", "section-h"); sh.appendChild(el("h2", "", "Fleet tiers")); f.appendChild(sh);
+  var g2 = el("div", "medals");
+  LINES.forEach(function (line) {
+    var st = lineStats(line), m = el("a", "medal" + (st.sailed ? "" : " locked")); m.href = "#line-" + line.id; m.style.textDecoration = "none";
+    m.appendChild(el("span", "disc", st.pct + "%"));
+    var d = el("div"); d.appendChild(el("b", "", line.name)); d.appendChild(el("span", "", st.sailed ? tierOf(st) + ", " + st.sailed + " of " + st.total : "No stamps yet")); m.appendChild(d); g2.appendChild(m);
+  });
+  f.appendChild(g2); $view.appendChild(f);
+}
+
+/* ---------- sign in ---------- */
+function renderSignin() {
+  var f = el("form", "form");
+  f.appendChild(logoImg());
+  f.appendChild(el("h1", "", "Sign in to your passport"));
+  if (!configured) { f.appendChild(el("p", "note", "Accounts are not switched on yet. You can still explore and stamp ships on this device.")); $view.appendChild(f); return; }
+  f.appendChild(el("p", "note", "No password needed. Enter your email and we'll send you a sign-in link and a code. New here? The same step creates your passport."));
+  var q = el("div", "q"), l = el("label", "", "Email"); l.htmlFor = "si-email";
+  var em = el("input"); em.id = "si-email"; em.type = "email"; em.required = true; em.autocomplete = "email"; em.value = pendingEmail;
+  q.appendChild(l); q.appendChild(em); f.appendChild(q);
+  var msg = el("p", "okmsg"); msg.setAttribute("role", "status");
+  var go = el("button", "btn", "Email me a sign-in link"); go.type = "submit";
+  var acts = el("div", "acts"); acts.appendChild(go); f.appendChild(acts); f.appendChild(msg);
+  var codeBox = el("div", "q"); codeBox.hidden = !pendingEmail;
+  var cl = el("label", "", "Or enter the code from the email"); cl.htmlFor = "si-code";
+  var code = el("input", "code"); code.id = "si-code"; code.type = "text"; code.inputMode = "numeric"; code.autocomplete = "one-time-code"; code.maxLength = 10;
+  var cgo = el("button", "btn ghost", "Sign in with code"); cgo.type = "button"; cgo.style.marginTop = "10px";
+  codeBox.appendChild(cl); codeBox.appendChild(code); codeBox.appendChild(cgo); f.appendChild(codeBox);
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var v = em.value.trim(); if (!v) return;
+    go.disabled = true; msg.className = "okmsg"; msg.textContent = "Sending...";
+    sb.auth.signInWithOtp({ email: v, options: { emailRedirectTo: location.href.split("#")[0] } }).then(function (r) {
+      go.disabled = false;
+      if (r.error) { msg.className = "err"; msg.textContent = "We couldn't send that email. " + (r.error.message || "Please try again in a minute."); return; }
+      pendingEmail = v; codeBox.hidden = false;
+      msg.textContent = "Check your inbox for an email from us. Tap the link, or type the code below.";
+    });
+  });
+  cgo.addEventListener("click", function () {
+    var t = code.value.replace(/\s/g, ""); if (!t || !pendingEmail) return;
+    cgo.disabled = true;
+    sb.auth.verifyOtp({ email: pendingEmail, token: t, type: "email" }).then(function (r) {
+      cgo.disabled = false;
+      if (r.error) { msg.className = "err"; msg.textContent = "That code didn't work. Check it and try again, or send a new email."; }
+    });
+  });
+  $view.appendChild(f);
+}
+
+/* ---------- profile ---------- */
+function renderProfile() {
+  if (!user) { renderSignin(); return; }
+  var isNew = !profile.onboarded;
+  var draft = { style: (profile.style || []).slice(), party: profile.party || "", next_dest: (profile.next_dest || []).slice(), often: profile.often || "" };
+  var f = el("form", "form");
+  f.appendChild(logoImg());
+  f.appendChild(el("h1", "", isNew ? "Create your passport" : "Your profile"));
+  f.appendChild(el("p", "note", isNew ? "A few quick questions so your passports feel like yours." : "Signed in as " + (user.email || "") + "."));
+  var q1 = el("div", "q"), l1 = el("label", "", "Your first name"); l1.htmlFor = "pf-name";
+  var nm = el("input"); nm.id = "pf-name"; nm.type = "text"; nm.maxLength = 60; nm.required = true; nm.autocomplete = "given-name"; nm.value = profile.first_name || "";
+  q1.appendChild(l1); q1.appendChild(nm); f.appendChild(q1);
+  var q0 = el("div", "q"), l0 = el("label", "", "Which cruise line are you most loyal to?"); l0.htmlFor = "pf-fav";
+  var sel = el("select"); sel.id = "pf-fav"; var none = el("option", "", "No favourite yet"); none.value = ""; sel.appendChild(none);
+  LINES.forEach(function (line) { var o = el("option", "", line.name); o.value = line.id; sel.appendChild(o); }); sel.value = profile.fav_line || "";
+  q0.appendChild(l0); q0.appendChild(sel); f.appendChild(q0);
+  QS.forEach(function (Q) {
+    var q = el("div", "q"); q.appendChild(el("span", "ql", Q.q + (Q.multi ? " Pick any." : "")));
+    var opts = el("div", "opts"); opts.setAttribute("role", "group"); opts.setAttribute("aria-label", Q.q);
+    function isOn(o) { return Q.multi ? draft[Q.id].indexOf(o) !== -1 : draft[Q.id] === o; }
+    Q.o.forEach(function (o, i) {
+      var b = el("button", "opt", o); b.type = "button"; b.id = "pf-" + Q.id + "-" + i; b.setAttribute("aria-pressed", isOn(o) ? "true" : "false");
+      b.addEventListener("click", function () {
+        if (Q.multi) { var j = draft[Q.id].indexOf(o); if (j === -1) draft[Q.id].push(o); else draft[Q.id].splice(j, 1); }
+        else draft[Q.id] = draft[Q.id] === o ? "" : o;
+        Array.prototype.forEach.call(opts.children, function (c) { c.setAttribute("aria-pressed", isOn(c.textContent) ? "true" : "false"); });
+      });
+      opts.appendChild(b);
+    });
+    q.appendChild(opts); f.appendChild(q);
+  });
+  var ck = el("label", "check"); ck.htmlFor = "pf-consent";
+  var cb = el("input"); cb.id = "pf-consent"; cb.type = "checkbox"; cb.checked = !!profile.marketing_consent;
+  var ct = el("span", "", "Yes, send me cruise offers and news from S.W. Black Travel by email. You can unsubscribe at any time.");
+  ck.appendChild(cb); ck.appendChild(ct); f.appendChild(ck);
+  var pn = el("p", "note", "We store your answers and stamps to run your Cruise Passport. ");
+  if (CFG.privacyUrl) { var pl = el("a", "", "Read our privacy policy."); pl.href = CFG.privacyUrl; pl.target = "_blank"; pl.rel = "noopener"; pn.appendChild(pl); }
+  f.appendChild(pn);
+  var msg = el("p", "err"); msg.setAttribute("role", "alert");
+  var acts = el("div", "acts"), go = el("button", "btn", isNew ? "Create my passport" : "Save profile"); go.type = "submit"; acts.appendChild(go);
+  function save(fields, then) {
+    go.disabled = true; msg.textContent = "";
+    fields.id = user.id; fields.onboarded = true;
+    sb.from("profiles").upsert(fields, { onConflict: "id" }).select("*").single().then(function (r) {
+      go.disabled = false;
+      if (r.error) { msg.textContent = "Your profile didn't save. Check your connection and try again."; return; }
+      var hadConsent = !!profile.marketing_consent; profile = r.data;
+      if (profile.marketing_consent && (!hadConsent || !profile.hubspot_synced_at)) {
+        hubspotSubmit(profile).then(function (ok) { if (ok) sb.from("profiles").update({ hubspot_synced_at: new Date().toISOString() }).eq("id", user.id).then(function () {}); });
+      }
+      checkAch(); then();
+    });
+  }
+  if (isNew) {
+    var sk = el("button", "btn ghost", "Skip for now"); sk.type = "button";
+    sk.addEventListener("click", function () { save({}, function () { location.hash = "#home"; }); });
+    acts.appendChild(sk);
+  }
+  f.appendChild(acts); f.appendChild(msg);
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = nm.value.trim(); if (!name) { nm.focus(); return; }
+    var fav = sel.value;
+    save({ first_name: name, fav_line: fav || null, style: draft.style, party: draft.party || null, next_dest: draft.next_dest, often: draft.often || null, marketing_consent: cb.checked },
+      function () { if (isNew && fav) location.hash = "#line-" + fav; else if (isNew) location.hash = "#home"; else notify("Profile saved."); });
+  });
+  $view.appendChild(f);
+  if (!isNew) {
+    var acct = el("div", "form"); acct.style.marginTop = "28px";
+    var so = el("button", "btn ghost", "Sign out"); so.type = "button"; so.addEventListener("click", function () { sb.auth.signOut(); });
+    var del = el("button", "btn danger", "Delete my passport"); del.type = "button"; var armed = false;
+    del.addEventListener("click", function () {
+      if (!armed) { armed = true; del.textContent = "Tap again to delete everything for good"; return; }
+      del.disabled = true;
+      sb.rpc("delete_my_account").then(function (r) {
+        if (r.error) { del.disabled = false; notify("We couldn't delete your passport. Please try again."); return; }
+        lsDel(GUEST_KEY); lsDel(ACH_KEY); sb.auth.signOut();
+      });
+    });
+    var a2 = el("div", "acts"); a2.appendChild(so); a2.appendChild(del); acct.appendChild(a2);
+    acct.appendChild(el("p", "note", "Deleting removes your account, answers and stamps permanently."));
+    $view.appendChild(acct);
+  }
+}
+
+/* ---------- router and boot ---------- */
+function route() {
+  var h = (location.hash || "").replace(/^#/, "");
+  if (/access_token|error_description|refresh_token|type=/.test(h)) h = "";
+  if (!h) h = "home";
+  if (user && profile && !profile.onboarded && h !== "profile") h = "profile";
+  if (user && h === "signin") h = "home";
+  var line = h.indexOf("line-") === 0 ? byId(h.slice(5)) : null;
+  if (sheetOpen) { sheetOpen.back.remove(); sheetOpen = null; }
+  turning = false; current = null; $view.textContent = "";
+  var pnav = document.getElementById("nav-profile");
+  pnav.textContent = user ? "Profile" : "Sign in"; pnav.setAttribute("href", user ? "#profile" : "#signin");
+  [["home", "home"], ["achievements", "achievements"], ["profile", user ? "profile" : "signin"]].forEach(function (n) {
+    var a = document.getElementById("nav-" + n[0]), on = n[1] === h || (n[0] === "home" && line);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  if (line) renderPassport(line);
+  else if (h === "achievements") renderAch();
+  else if (h === "profile") renderProfile();
+  else if (h === "signin") renderSignin();
+  else if (h === "share") renderShare();
+  else renderHome();
+  window.scrollTo(0, 0);
+}
+function fail(text) { $view.textContent = ""; $view.appendChild(el("p", "loading", text)); }
+function loadFleet() {
+  if (sb) return sb.from("lines").select("id,name,cover,finder_id,sort,active,ships(id,name,status,launch_year,finder_ship_id,sort)").then(function (r) {
+    if (r.error) throw r.error; buildFleet(r.data);
+  });
+  return fetch("fleet.json").then(function (r) { return r.json(); }).then(buildFleet);
+}
+function onSession(session) {
+  var next = session ? session.user : null;
+  if ((next && user && next.id === user.id) || (!next && !user && ready)) return;
+  user = next; profile = null; achSeen = null;
+  if (!user) { loadGuest(); ready = true; checkAch(true); route(); return; }
+  loadCloud().then(function () { ready = true; checkAch(true); if (/access_token|type=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); route(); })
+    .catch(function () { fail("We couldn't load your passport. Check your connection and refresh the page."); });
+}
+$view.appendChild(el("p", "loading", "Opening your passports..."));
+window.addEventListener("hashchange", function () { if (ready) route(); });
+loadFleet().then(function () {
+  if (!sb) { onSession(null); return; }
+  sb.auth.getSession().then(function (r) { onSession(r.data ? r.data.session : null); });
+  sb.auth.onAuthStateChange(function (ev, session) { if (ev === "SIGNED_IN" || ev === "SIGNED_OUT") setTimeout(function () { onSession(session); }, 0); });
+}).catch(function () { fail("The fleet list didn't load. Check your connection and refresh the page."); });
+})();
