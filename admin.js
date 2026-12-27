@@ -66,7 +66,8 @@ function overview() {
   tiles.appendChild(tile(fmt(t.fleet_complete), "Completed a fleet", fmt(t.loyal5) + " have 5+ ships on one line"));
   tiles.appendChild(tile(fmt(t.enquiries_new), "New enquiries", fmt(t.enquiries) + " in total"));
   tiles.appendChild(tile(fmt(t.wishes), "Wish list adds", fmt(t.members_with_wishes) + " members have a wish list"));
-  tiles.appendChild(tile(fmt(t.nights), "Nights at sea logged", t.members_with_nights ? "Average " + fmt(t.avg_nights) + " per member who logs nights" : "No nights logged yet"));
+  tiles.appendChild(tile(fmt(t.sailings), "Sailings logged", fmt(t.members_with_sailings) + " members keep a logbook"));
+  tiles.appendChild(tile(fmt(t.nights), "Nights at sea logged", t.members_with_nights ? "Average " + fmt(t.avg_nights) + " per member, " + t.avg_sailing_nights + " per sailing" : "No nights logged yet"));
   $view.appendChild(tiles);
   var p = panel("New members by week", "Last 26 weeks. Each bar is one week, starting Monday.");
   p.appendChild(bars(report.signups.map(function (w) { return { label: new Date(w.week).toLocaleDateString("en-AU", { day: "numeric", month: "short" }), n: w.n }; })));
@@ -118,8 +119,8 @@ function membersTab() {
   function nameOf(id) { for (var i = 0; i < lines.length; i++) if (lines[i].id === id) return lines[i].name; return ""; }
   function draw() {
     holder.textContent = "";
-    holder.appendChild(table(["Name", "Email", "Joined", "Ships", "Lines", "Nights", "Wish list", "Last sailed", "Favourite", "Opt-in"], data.map(function (m) {
-      return [m.first_name || "", m.email || "", new Date(m.created_at).toLocaleDateString("en-AU"), m.ships, m.lines, m.nights, m.wishes, m.last_year ? String(m.last_year) : "", nameOf(m.fav_line), m.marketing_consent ? "Yes" : "No"];
+    holder.appendChild(table(["Name", "Email", "Joined", "Ships", "Lines", "Sailings", "Nights", "Wish list", "Last sailed", "Favourite", "Opt-in"], data.map(function (m) {
+      return [m.first_name || "", m.email || "", new Date(m.created_at).toLocaleDateString("en-AU"), m.ships, m.lines, m.sailings, m.nights, m.wishes, m.last_year ? String(m.last_year) : "", nameOf(m.fav_line), m.marketing_consent ? "Yes" : "No"];
     }), true));
   }
   function fetchPage(reset) {
@@ -136,9 +137,9 @@ function membersTab() {
         if (r.error) { notify("Export failed: " + r.error.message); return; }
         all = all.concat(r.data); o += r.data.length;
         if (r.data.length === 1000) return next();
-        var rows = [["First name", "Email", "Joined", "Ships stamped", "Cruise lines", "Nights at sea", "Wish list ships", "Last sailed", "Favourite line", "Cruise style", "Sails with", "Next destinations", "Cruise frequency", "Marketing opt-in"]];
+        var rows = [["First name", "Email", "Joined", "Ships stamped", "Cruise lines", "Sailings logged", "Nights at sea", "Wish list ships", "Last sailed", "Favourite line", "Cruise style", "Sails with", "Next destinations", "Cruise frequency", "Marketing opt-in"]];
         all.filter(function (m) { return !onlyConsent || m.marketing_consent; }).forEach(function (m) {
-          rows.push([m.first_name, m.email, new Date(m.created_at).toISOString().slice(0, 10), m.ships, m.lines, m.nights, m.wishes, m.last_year, nameOf(m.fav_line), (m.style || []).join("; "), m.party, (m.next_dest || []).join("; "), m.often, m.marketing_consent ? "Yes" : "No"]);
+          rows.push([m.first_name, m.email, new Date(m.created_at).toISOString().slice(0, 10), m.ships, m.lines, m.sailings, m.nights, m.wishes, m.last_year, nameOf(m.fav_line), (m.style || []).join("; "), m.party, (m.next_dest || []).join("; "), m.often, m.marketing_consent ? "Yes" : "No"]);
         });
         download(onlyConsent ? "cruise-passport-opt-ins.csv" : "cruise-passport-members.csv", rows);
       });
@@ -161,6 +162,7 @@ function findings() {
     if (report.top_ships[0]) out.push("The most stamped ship is " + report.top_ships[0].name + " (" + report.top_ships[0].line + ").");
   }
   if (t.members_with_nights) out.push("Members who log their nights have spent an average of " + fmt(t.avg_nights) + " nights at sea (" + fmt(t.nights) + " nights in total).");
+  if (report.destinations[0]) out.push(report.destinations[0].label + " is the most sailed destination: " + fmt(report.destinations[0].n) + " members have logged a sailing there.");
   if (report.wish_ships[0]) out.push(report.wish_ships[0].name + " (" + report.wish_ships[0].line + ") is the ship on the most wish lists.");
   var d = best(report.next_dest), s = best(report.style), o = best(report.often), pa = best(report.party);
   if (d) out.push(d.label + " is the destination members most want to cruise next (" + fmt(d.n) + " picks).");
@@ -180,7 +182,7 @@ function insights() {
   row.appendChild(dlBtn("Download all report data (CSV)", "cruise-passport-insights.csv", function () {
     var rows = [["Section", "Item", "Count"]];
     Object.keys(t).forEach(function (k) { rows.push(["Totals", k, t[k]]); });
-    [["Cruise style", report.style], ["Sails with", report.party], ["Next destination", report.next_dest], ["Cruise frequency", report.often], ["Cruise lines per member", report.lines_per_member], ["Ships per member", report.ships_per_member]].forEach(function (s) { s[1].forEach(function (r) { rows.push([s[0], r.label, r.n]); }); });
+    [["Destinations sailed (members)", report.destinations], ["Sailings by year", report.sailings_by_year], ["Cruise style", report.style], ["Sails with", report.party], ["Next destination", report.next_dest], ["Cruise frequency", report.often], ["Cruise lines per member", report.lines_per_member], ["Ships per member", report.ships_per_member]].forEach(function (s) { s[1].forEach(function (r) { rows.push([s[0], r.label, r.n]); }); });
     report.lines.forEach(function (l) { rows.push(["Members by cruise line", l.name, l.members]); rows.push(["Named favourite line", l.name, l.favourite]); });
     report.top_ships.forEach(function (s) { rows.push(["Top ships", s.name + " (" + s.line + ")", s.n]); });
     return rows;
@@ -195,6 +197,8 @@ function insights() {
    ["How often members cruise", "One answer each.", report.often, 0],
    ["Cruise lines sailed per member", "Members with at least one stamp.", report.lines_per_member, t.active],
    ["Ships sailed per member", "Members with at least one stamp.", report.ships_per_member, t.active],
+   ["Destinations members have sailed", "Members with at least one logged sailing in each destination.", report.destinations.map(function (d) { return { label: d.label, n: d.n }; }), t.members_with_sailings],
+   ["Sailings logged by year", "Earlier means fifteen or more years ago.", report.sailings_by_year, 0],
    ["Year members last sailed", "Members who gave a year. Earlier means ten or more years ago.", report.last_sailed, 0],
    ["Most wanted ships", "Ships on the most wish lists. Top 15.", report.wish_ships.slice(0, 15).map(function (w) { return { label: w.name + " (" + w.line + ")", n: w.n }; }), 0],
    ["Cruise lines by wish list adds", "Top 15.", report.lines.slice().sort(function (a, b) { return b.wishes - a.wishes; }).slice(0, 15).filter(function (l) { return l.wishes; }).map(function (l) { return { label: l.name, n: l.wishes }; }), 0],

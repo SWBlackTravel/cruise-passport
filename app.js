@@ -10,27 +10,45 @@ var PER_PAGE = 4;
 var RANKS = [[0, "New Recruit"], [1, "Deckhand"], [5, "Bosun"], [10, "Second Officer"], [20, "First Officer"], [35, "Captain"], [60, "Commodore"]];
 var TIERS = [[1, "Bronze"], [25, "Silver"], [50, "Gold"], [75, "Platinum"], [100, "Fleet Complete"]];
 var INKS = ["#1f3f7a", "#8a1f2b", "#1f6b4a", "#5a2f7a", "#7a5a12"];
-var ACH = [
-  { id: "first", g: "1", t: "First Stamp", d: "Stamp your first ship", ok: function (s) { return s.sailed >= 1; } },
-  { id: "five", g: "5", t: "Sea Legs", d: "Stamp 5 ships", ok: function (s) { return s.sailed >= 5; } },
-  { id: "ten", g: "10", t: "Seasoned Cruiser", d: "Stamp 10 ships", ok: function (s) { return s.sailed >= 10; } },
-  { id: "twentyfive", g: "25", t: "Old Salt", d: "Stamp 25 ships", ok: function (s) { return s.sailed >= 25; } },
-  { id: "fifty", g: "50", t: "Half Century", d: "Stamp 50 ships", ok: function (s) { return s.sailed >= 50; } },
-  { id: "lines3", g: "3L", t: "Fleet Hopper", d: "Sail with 3 cruise lines", ok: function (s) { return s.lines >= 3; } },
-  { id: "lines6", g: "6L", t: "Line Collector", d: "Sail with 6 cruise lines", ok: function (s) { return s.lines >= 6; } },
-  { id: "loyal5", g: "L5", t: "Loyal to the Funnel", d: "Stamp 5 ships with one line", ok: function (s) { return s.bestLine >= 5; } },
-  { id: "loyal10", g: "L10", t: "True Loyalist", d: "Stamp 10 ships with one line", ok: function (s) { return s.bestLine >= 10; } },
-  { id: "half", g: "\u00bd", t: "Halfway There", d: "Reach 50% of any fleet", ok: function (s) { return s.bestPct >= 50; } },
-  { id: "fleet", g: "\u2605", t: "Whole Fleet", d: "Sail every ship in a fleet", ok: function (s) { return s.complete >= 1; } },
-  { id: "newship", g: "N", t: "New Ship Smell", d: "Sail a ship tagged New", ok: function (s) { return s.newSailed >= 1; } },
-  { id: "queens", g: "Q", t: "Royal Court", d: "Sail all four Cunard Queens", ok: function (s) { return s.pct.cun === 100; } },
-  { id: "heritage", g: "H", t: "Gone, Not Forgotten", d: "Add a ship that has left the fleet", ok: function (s) { return s.custom >= 1; } },
-  { id: "n50", g: "50N", t: "Fifty Nights", d: "Log 50 nights at sea", ok: function (s) { return s.nights >= 50; } },
-  { id: "n100", g: "100", t: "Centurion", d: "Log 100 nights at sea", ok: function (s) { return s.nights >= 100; } },
-  { id: "n365", g: "365", t: "A Year at Sea", d: "Log 365 nights at sea", ok: function (s) { return s.nights >= 365; } },
-  { id: "wish", g: "W", t: "Eyes on the Horizon", d: "Add a ship to your wish list", ok: function (s) { return s.wishes >= 1; } },
-  { id: "papers", g: "ID", t: "Papers in Order", d: "Fill in your profile", ok: function (s) { return s.profile; } }
-];
+var DESTS = ["Australia and New Zealand", "South Pacific", "Asia", "Hawaii", "Alaska", "Canada and New England", "Caribbean", "Mexico and Central America", "South America", "Mediterranean", "Northern Europe and Baltic", "British Isles", "Middle East", "Africa and Indian Ocean", "Antarctica", "Arctic", "Ocean crossing", "World cruise", "European rivers", "Other rivers"];
+var RIVERS = { "European rivers": 1, "Other rivers": 1 };
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function tiered(cat, key, unit, list) {
+  return list.map(function (x) { return { id: key + x[0], cat: cat, g: x[2] || String(x[0]), t: x[1], d: unit.replace("#", x[0]), key: key, goal: x[0], ok: function (s) { return s[key] >= x[0]; } }; });
+}
+var ACH = [].concat(
+  tiered("Ships", "sailed", "Stamp # ships", [[1, "First Stamp"], [5, "Sea Legs"], [10, "Seasoned Cruiser"], [25, "Old Salt"], [50, "Half Century"], [100, "Centurion of the Seas"]]),
+  tiered("Nights at sea", "nights", "Log # nights at sea", [[7, "First Week at Sea"], [30, "A Month at Sea"], [50, "Fifty Nights"], [100, "Hundred Nights"], [200, "Two Hundred Nights"], [365, "A Year at Sea"], [500, "Five Hundred Nights"], [1000, "Thousand Nights", "1K"]]),
+  tiered("Sailings", "voyages", "Log # sailings", [[1, "First Entry"], [5, "Regular"], [10, "Frequent Sailor"], [25, "Quarter Century"], [50, "Fifty Voyages"]]),
+  tiered("Sailings", "longest", "Take one sailing of # nights or more", [[14, "Fortnight at Sea", "14N"], [30, "Grand Voyage", "30N"], [100, "World Cruiser", "100N"]]),
+  tiered("Sailings", "years", "Sail in # different years", [[5, "Five Seasons", "5Y"], [10, "Decade of Cruising", "10Y"]]),
+  [{ id: "hattrick", cat: "Sailings", g: "x3", t: "Hat Trick", d: "Take 3 sailings in one year", ok: function (s) { return s.maxYear >= 3; } }],
+  tiered("Destinations", "dests", "Sail in # different destinations", [[2, "Two Horizons", "2D"], [4, "Four Corners", "4D"], [6, "Six Seas", "6D"], [9, "Globetrotter", "9D"], [12, "World Citizen", "12D"]]),
+  [
+    { id: "d-home", cat: "Destinations", g: "AU", t: "Home Waters", d: "Take 5 sailings in Australia and New Zealand", ok: function (s) { return (s.dest["Australia and New Zealand"] || 0) >= 5; } },
+    { id: "d-pacific", cat: "Destinations", g: "SP", t: "Island Hopper", d: "Sail the South Pacific", ok: function (s) { return !!s.dest["South Pacific"]; } },
+    { id: "d-med", cat: "Destinations", g: "MED", t: "Med Regular", d: "Take 3 sailings in the Mediterranean", ok: function (s) { return (s.dest["Mediterranean"] || 0) >= 3; } },
+    { id: "d-alaska", cat: "Destinations", g: "AK", t: "Glacier Chaser", d: "Sail Alaska", ok: function (s) { return !!s.dest["Alaska"]; } },
+    { id: "d-ice", cat: "Destinations", g: "ICE", t: "Ice Explorer", d: "Sail to Antarctica", ok: function (s) { return !!s.dest["Antarctica"]; } },
+    { id: "d-poles", cat: "Destinations", g: "N+S", t: "Pole to Pole", d: "Sail both the Arctic and Antarctica", ok: function (s) { return !!s.dest["Arctic"] && !!s.dest["Antarctica"]; } },
+    { id: "d-cross", cat: "Destinations", g: "X", t: "The Crossing", d: "Take an ocean crossing", ok: function (s) { return !!s.dest["Ocean crossing"]; } },
+    { id: "d-world", cat: "Destinations", g: "360", t: "Around the World", d: "Take a world cruise", ok: function (s) { return !!s.dest["World cruise"]; } },
+    { id: "d-river", cat: "Destinations", g: "R+O", t: "Rivers and Oceans", d: "Sail both a river and an ocean", ok: function (s) { return s.river && s.ocean; } }
+  ],
+  tiered("Cruise lines", "lines", "Sail with # cruise lines", [[3, "Fleet Hopper", "3L"], [6, "Line Collector", "6L"], [10, "Ten Flags", "10L"], [15, "Every Funnel", "15L"]]),
+  tiered("Loyalty", "bestLine", "Stamp # ships with one cruise line", [[5, "Loyal to the Funnel", "L5"], [10, "True Loyalist", "L10"], [20, "Line Legend", "L20"]]),
+  [
+    { id: "half", cat: "Loyalty", g: "\u00bd", t: "Halfway There", d: "Reach 50% of any fleet", ok: function (s) { return s.bestPct >= 50; } },
+    { id: "fleet", cat: "Loyalty", g: "\u2605", t: "Whole Fleet", d: "Sail every ship in a fleet", ok: function (s) { return s.complete >= 1; } },
+    { id: "fleet3", cat: "Loyalty", g: "\u2605\u2605\u2605", t: "Triple Crown", d: "Complete 3 fleets", ok: function (s) { return s.complete >= 3; } },
+    { id: "queens", cat: "Loyalty", g: "Q", t: "Royal Court", d: "Sail all four Cunard Queens", ok: function (s) { return s.pct.cun === 100; } },
+    { id: "newship", cat: "Extras", g: "N", t: "New Ship Smell", d: "Sail a ship tagged New", ok: function (s) { return s.newSailed >= 1; } },
+    { id: "heritage", cat: "Extras", g: "H", t: "Gone, Not Forgotten", d: "Add a ship that has left the fleet", ok: function (s) { return s.custom >= 1; } },
+    { id: "wish", cat: "Extras", g: "W", t: "Eyes on the Horizon", d: "Add a ship to your wish list", ok: function (s) { return s.wishes >= 1; } },
+    { id: "wish5", cat: "Extras", g: "W5", t: "Dream Sheet", d: "Add 5 ships to your wish list", ok: function (s) { return s.wishes >= 5; } },
+    { id: "papers", cat: "Extras", g: "ID", t: "Papers in Order", d: "Fill in your profile", ok: function (s) { return s.profile; } }
+  ]);
+var CATS = ["Ships", "Nights at sea", "Sailings", "Destinations", "Cruise lines", "Loyalty", "Extras"];
 var QS = [
   { id: "style", multi: true, q: "What kind of cruising do you love?", o: ["Big ship fun", "Premium", "Luxury", "Expedition", "River"] },
   { id: "party", multi: false, q: "Who do you usually sail with?", o: ["Partner", "Family with kids", "Friends", "Solo", "Three generations"] },
@@ -42,8 +60,8 @@ var QS = [
 var LINES = [];
 var user = null, profile = null;
 var stamps = {};          /* official ship id -> true */
-var custom = {};          /* line id -> [{ id, name, year, nights }] */
-var info = {};            /* official ship id -> { year, nights } */
+var custom = {};          /* line id -> [{ id, name }] */
+var sailings = [];        /* [{ id, ship_id, custom_id, year, month, nights, dest }] */
 var wishes = {};          /* official ship id -> true */
 var tiers = {};           /* line id -> the member's loyalty tier with that line */
 var GUEST_KEY = "swb-cruise-passport-guest-v2", ACH_KEY = "swb-cruise-passport-ach-v2";
@@ -55,8 +73,8 @@ var pageAt = {}, turning = false, current = null, pendingEmail = "";
 function lsGet(k) { try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
-function saveGuest() { if (!user) lsSet(GUEST_KEY, { stamps: stamps, custom: custom, info: info, wishes: wishes, tiers: tiers }); }
-function loadGuest() { var g = lsGet(GUEST_KEY) || {}; stamps = g.stamps || {}; custom = g.custom || {}; info = g.info || {}; wishes = g.wishes || {}; tiers = g.tiers || {}; }
+function saveGuest() { if (!user) lsSet(GUEST_KEY, { stamps: stamps, custom: custom, sailings: sailings, wishes: wishes, tiers: tiers }); }
+function loadGuest() { var g = lsGet(GUEST_KEY) || {}; stamps = g.stamps || {}; custom = g.custom || {}; sailings = g.sailings || []; wishes = g.wishes || {}; tiers = g.tiers || {}; }
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function byId(id) { for (var i = 0; i < LINES.length; i++) if (LINES[i].id === id) return LINES[i]; return null; }
@@ -79,8 +97,17 @@ function shipsOf(line) {
 }
 function upcoming(ship) { return ship.tag === "soon"; }
 function sailed(ship) { return ship.tag === "mine" || !!stamps[ship.id]; }
-function infoOf(ship) { return ship.tag === "mine" ? { year: ship.ref.year || 0, nights: ship.ref.nights || 0 } : (info[ship.id] || { year: 0, nights: 0 }); }
-function sailLabel(ship) { var i = infoOf(ship), p = []; if (i.year) p.push(String(i.year)); if (i.nights) p.push(i.nights + (i.nights === 1 ? " night" : " nights")); return p.join(", "); }
+function sailingsOf(ship) {
+  return sailings.filter(function (x) { return ship.tag === "mine" ? String(x.custom_id) === String(ship.cid) : String(x.ship_id) === String(ship.id); })
+    .sort(function (a, b) { return (b.year - a.year) || ((b.month || 0) - (a.month || 0)); });
+}
+function nightsLabel(n) { return n + (n === 1 ? " night" : " nights"); }
+function whenLabel(x) { return (x.month ? MONTHS[x.month - 1] + " " : "") + x.year; }
+function sailLabel(ship) {
+  var l = sailingsOf(ship); if (!l.length) return "";
+  var n = l.reduce(function (a, x) { return a + x.nights; }, 0);
+  return (l.length === 1 ? whenLabel(l[0]) : l.length + " sailings") + ", " + nightsLabel(n);
+}
 function findShip(id) { for (var i = 0; i < LINES.length; i++) for (var j = 0; j < LINES[i].ships.length; j++) if (String(LINES[i].ships[j].id) === String(id)) return { line: LINES[i], ship: LINES[i].ships[j], idx: j }; return null; }
 function lineUrl(line) { return line.finder ? SHARE + line.finder + "&destinationtype=All&sortColumn=departureDate&sortOrder=asc" : FINDER; }
 function shipUrl(line, ship) {
@@ -98,7 +125,8 @@ function tierOf(st) {
   return name;
 }
 function allStats() {
-  var s = { sailed: 0, total: 0, lines: 0, bestLine: 0, bestPct: 0, complete: 0, newSailed: 0, custom: 0, nights: 0, wishes: Object.keys(wishes).length, pct: {}, profile: !!(profile && profile.first_name) };
+  var s = { sailed: 0, total: 0, lines: 0, bestLine: 0, bestPct: 0, complete: 0, newSailed: 0, custom: 0, nights: 0, wishes: Object.keys(wishes).length, pct: {},
+    voyages: sailings.length, longest: 0, years: 0, maxYear: 0, dests: 0, dest: {}, river: false, ocean: false, profile: !!(profile && profile.first_name) };
   LINES.forEach(function (line) {
     var st = lineStats(line);
     s.sailed += st.sailed; s.total += st.total; if (st.sailed) s.lines++;
@@ -106,8 +134,15 @@ function allStats() {
     s.pct[line.id] = st.pct;
     line.ships.forEach(function (sh) { if (sh.tag === "new" && stamps[sh.id]) s.newSailed++; });
     s.custom += (custom[line.id] || []).length;
-    shipsOf(line).forEach(function (sh) { if (sailed(sh)) s.nights += infoOf(sh).nights || 0; });
   });
+  var perYear = {};
+  sailings.forEach(function (x) {
+    s.nights += x.nights || 0; s.longest = Math.max(s.longest, x.nights || 0);
+    perYear[x.year] = (perYear[x.year] || 0) + 1;
+    if (x.dest) { s.dest[x.dest] = (s.dest[x.dest] || 0) + 1; if (RIVERS[x.dest]) s.river = true; else s.ocean = true; }
+  });
+  s.years = Object.keys(perYear).length; s.dests = Object.keys(s.dest).length;
+  Object.keys(perYear).forEach(function (y) { s.maxYear = Math.max(s.maxYear, perYear[y]); });
   return s;
 }
 function rankOf(n) {
@@ -132,7 +167,11 @@ function unlocked() { var s = allStats(), u = {}; ACH.forEach(function (a) { if 
 function checkAch(silent) {
   var u = unlocked();
   if (!achSeen) { achSeen = lsGet(ACH_KEY); if (!achSeen) { achSeen = u; silent = true; } }
-  ACH.forEach(function (a) { if (u[a.id] && !achSeen[a.id] && !silent) toastQ.push({ text: a.t }); });
+  var fresh = ACH.filter(function (a) { return u[a.id] && !achSeen[a.id]; });
+  if (!silent) {
+    fresh.slice(0, 2).forEach(function (a) { toastQ.push({ text: a.t }); });
+    if (fresh.length > 2) toastQ.push({ text: "and " + (fresh.length - 2) + " more. See Achievements" });
+  }
   achSeen = u; lsSet(ACH_KEY, u); showToast();
 }
 
@@ -152,26 +191,33 @@ function logoImg(cls) { var i = el("img", cls || "brandmark"); i.src = "logo.png
 function loadCloud() {
   return Promise.all([
     sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-    sb.from("stamps").select("ship_id,year_sailed,nights").eq("user_id", user.id).limit(5000),
-    sb.from("custom_ships").select("id,line_id,name,year_sailed,nights").eq("user_id", user.id).limit(1000),
+    sb.from("stamps").select("ship_id").eq("user_id", user.id).limit(5000),
+    sb.from("custom_ships").select("id,line_id,name").eq("user_id", user.id).limit(1000),
     sb.from("wishes").select("ship_id").eq("user_id", user.id).limit(5000),
-    sb.from("line_tiers").select("line_id,tier").eq("user_id", user.id).limit(500)
+    sb.from("line_tiers").select("line_id,tier").eq("user_id", user.id).limit(500),
+    sb.from("sailings").select("id,ship_id,custom_ship_id,year,month,nights,destination").eq("user_id", user.id).limit(5000)
   ]).then(function (r) {
     for (var e = 0; e < r.length; e++) if (r[e].error) throw r[e].error;
     var guest = lsGet(GUEST_KEY) || {};
     profile = r[0].data || { id: user.id, onboarded: false };
-    stamps = {}; custom = {}; info = {}; wishes = {}; tiers = {};
-    r[1].data.forEach(function (x) { stamps[x.ship_id] = true; if (x.year_sailed || x.nights) info[x.ship_id] = { year: x.year_sailed || 0, nights: x.nights || 0 }; });
-    r[2].data.forEach(function (x) { (custom[x.line_id] = custom[x.line_id] || []).push({ id: x.id, name: x.name, year: x.year_sailed || 0, nights: x.nights || 0 }); });
+    stamps = {}; custom = {}; wishes = {}; tiers = {};
+    r[1].data.forEach(function (x) { stamps[x.ship_id] = true; });
+    r[2].data.forEach(function (x) { (custom[x.line_id] = custom[x.line_id] || []).push({ id: x.id, name: x.name }); });
+    sailings = r[5].data.map(function (x) { return { id: x.id, ship_id: x.ship_id, custom_id: x.custom_ship_id, year: x.year, month: x.month || 0, nights: x.nights, dest: x.destination || "" }; });
+    var gs = (guest.sailings || []).filter(function (x) { return x.year && x.nights; });
     r[3].data.forEach(function (x) { wishes[x.ship_id] = true; });
     r[4].data.forEach(function (x) { tiers[x.line_id] = x.tier; });
     /* carry over anything stamped before signing in on this device */
     var jobs = [], newStamps = Object.keys(guest.stamps || {}).filter(function (id) { return !stamps[id] && /^\d+$/.test(id); });
     if (newStamps.length) {
-      var gi = guest.info || {};
-      newStamps.forEach(function (id) { stamps[id] = true; if (gi[id]) info[id] = gi[id]; });
-      jobs.push(sb.from("stamps").upsert(newStamps.map(function (id) { return { user_id: user.id, ship_id: +id, year_sailed: (gi[id] && gi[id].year) || null, nights: (gi[id] && gi[id].nights) || null }; }), { onConflict: "user_id,ship_id", ignoreDuplicates: true }));
+      newStamps.forEach(function (id) { stamps[id] = true; });
+      jobs.push(sb.from("stamps").upsert(newStamps.map(function (id) { return { user_id: user.id, ship_id: +id }; }), { onConflict: "user_id,ship_id", ignoreDuplicates: true }));
     }
+    /* sailings logged as a guest on official ships (ones on guest-added ships follow below) */
+    var offs = gs.filter(function (x) { return x.ship_id && /^\d+$/.test(String(x.ship_id)) && stamps[x.ship_id]; });
+    if (offs.length) jobs.push(sb.from("sailings").insert(offs.map(function (x) { return { user_id: user.id, ship_id: +x.ship_id, year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null }; })).select("id,ship_id,year,month,nights,destination").then(function (res) {
+      (res.data || []).forEach(function (x) { sailings.push({ id: x.id, ship_id: x.ship_id, custom_id: null, year: x.year, month: x.month || 0, nights: x.nights, dest: x.destination || "" }); });
+    }));
     var newWishes = Object.keys(guest.wishes || {}).filter(function (id) { return !wishes[id] && /^\d+$/.test(id); });
     if (newWishes.length) {
       newWishes.forEach(function (id) { wishes[id] = true; });
@@ -186,8 +232,13 @@ function loadCloud() {
       (guest.custom[lid] || []).forEach(function (c) {
         var have = (custom[lid] || []).some(function (x) { return x.name.toLowerCase() === c.name.toLowerCase(); });
         if (have || !byId(lid)) return;
-        jobs.push(sb.from("custom_ships").insert({ user_id: user.id, line_id: lid, name: c.name, year_sailed: c.year || null, nights: c.nights || null }).select("id,name").single().then(function (res) {
-          if (res.data) (custom[lid] = custom[lid] || []).push({ id: res.data.id, name: res.data.name, year: c.year || 0, nights: c.nights || 0 });
+        jobs.push(sb.from("custom_ships").insert({ user_id: user.id, line_id: lid, name: c.name }).select("id,name").single().then(function (res) {
+          if (!res.data) return;
+          (custom[lid] = custom[lid] || []).push({ id: res.data.id, name: res.data.name });
+          var mine = gs.filter(function (x) { return String(x.custom_id) === String(c.id); });
+          if (mine.length) return sb.from("sailings").insert(mine.map(function (x) { return { user_id: user.id, custom_ship_id: res.data.id, year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null }; })).select("id,year,month,nights,destination").then(function (r2) {
+            (r2.data || []).forEach(function (x) { sailings.push({ id: x.id, ship_id: null, custom_id: res.data.id, year: x.year, month: x.month || 0, nights: x.nights, dest: x.destination || "" }); });
+          });
         }));
       });
     });
@@ -196,44 +247,53 @@ function loadCloud() {
   });
 }
 function setStamp(ship, on) {
-  var keep = info[ship.id];
-  if (on) stamps[ship.id] = true; else { delete stamps[ship.id]; delete info[ship.id]; }
+  var lost = on ? [] : sailingsOf(ship);
+  if (on) stamps[ship.id] = true; else { delete stamps[ship.id]; sailings = sailings.filter(function (x) { return lost.indexOf(x) === -1; }); }
   if (!user) { saveGuest(); return Promise.resolve(true); }
   var q = on ? sb.from("stamps").upsert({ user_id: user.id, ship_id: ship.id }, { onConflict: "user_id,ship_id", ignoreDuplicates: true })
-             : sb.from("stamps").delete().eq("user_id", user.id).eq("ship_id", ship.id);
+             : sb.from("sailings").delete().eq("user_id", user.id).eq("ship_id", ship.id).then(function (r0) { return r0.error ? r0 : sb.from("stamps").delete().eq("user_id", user.id).eq("ship_id", ship.id); });
   return q.then(function (r) {
     if (!r.error) return true;
-    if (on) delete stamps[ship.id]; else { stamps[ship.id] = true; if (keep) info[ship.id] = keep; }
+    if (on) delete stamps[ship.id]; else { stamps[ship.id] = true; sailings = sailings.concat(lost); }
     notify("That stamp didn't save. Check your connection and try again.");
     return false;
   });
 }
+function addSailing(ship, d) {
+  var mine = ship.tag === "mine", row = { id: "g" + Date.now(), ship_id: mine ? null : ship.id, custom_id: mine ? ship.cid : null, year: d.year, month: d.month || 0, nights: d.nights, dest: d.dest || "" };
+  var first = !mine && !stamps[ship.id] ? setStamp(ship, true) : Promise.resolve(true);
+  return first.then(function (ok) {
+    if (!ok) return false;
+    if (!user) { sailings.push(row); saveGuest(); return true; }
+    return sb.from("sailings").insert({ user_id: user.id, ship_id: row.ship_id, custom_ship_id: row.custom_id, year: row.year, month: row.month || null, nights: row.nights, destination: row.dest || null }).select("id").single().then(function (r) {
+      if (r.error) { notify("That sailing didn't save. Check your connection and try again."); return false; }
+      row.id = r.data.id; sailings.push(row); return true;
+    });
+  });
+}
+function removeSailing(x) {
+  sailings = sailings.filter(function (y) { return y !== x; });
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  return sb.from("sailings").delete().eq("id", x.id).eq("user_id", user.id).then(function (r) {
+    if (!r.error) return true;
+    sailings.push(x); notify("That sailing wasn't removed. Try again."); return false;
+  });
+}
 function addCustom(line, name) {
   if (!user) {
-    var c = { id: "g" + Date.now(), name: name, year: 0, nights: 0 };
+    var c = { id: "g" + Date.now(), name: name };
     (custom[line.id] = custom[line.id] || []).push(c); saveGuest(); return Promise.resolve(c);
   }
   return sb.from("custom_ships").insert({ user_id: user.id, line_id: line.id, name: name }).select("id,name").single().then(function (r) {
     if (r.error) { notify("That ship didn't save. Check your connection and try again."); return null; }
-    var c2 = { id: r.data.id, name: r.data.name, year: 0, nights: 0 }; (custom[line.id] = custom[line.id] || []).push(c2); return c2;
+    var c2 = { id: r.data.id, name: r.data.name }; (custom[line.id] = custom[line.id] || []).push(c2); return c2;
   });
 }
 function removeCustom(line, ship) {
   custom[line.id] = (custom[line.id] || []).filter(function (c) { return c.id !== ship.cid; });
+  sailings = sailings.filter(function (x) { return String(x.custom_id) !== String(ship.cid); });
   if (!user) { saveGuest(); return Promise.resolve(); }
   return sb.from("custom_ships").delete().eq("id", ship.cid).eq("user_id", user.id).then(function (r) { if (r.error) notify("That ship wasn't removed. Try again."); });
-}
-function setInfo(ship, year, nights) {
-  var mine = ship.tag === "mine", before = infoOf(ship);
-  if (mine) { ship.ref.year = year; ship.ref.nights = nights; } else info[ship.id] = { year: year, nights: nights };
-  if (!user) { saveGuest(); return Promise.resolve(true); }
-  var vals = { year_sailed: year || null, nights: nights || null };
-  var q = mine ? sb.from("custom_ships").update(vals).eq("id", ship.cid).eq("user_id", user.id) : sb.from("stamps").update(vals).eq("user_id", user.id).eq("ship_id", ship.id);
-  return q.then(function (r) {
-    if (!r.error) return true;
-    if (mine) { ship.ref.year = before.year; ship.ref.nights = before.nights; } else info[ship.id] = before;
-    notify("Those details didn't save. Check your connection and try again."); return false;
-  });
 }
 function setWish(ship, on) {
   if (on) wishes[ship.id] = true; else delete wishes[ship.id];
@@ -309,7 +369,12 @@ function renderHome() {
     var d = el("div"); d.appendChild(el("b", "", String(x[0]))); d.appendChild(el("span", "", x[1])); tally.appendChild(d);
   });
   rank.appendChild(tally);
-  if (s.sailed) { var shb = el("a", "btn ghost", "Share my passport"); shb.href = "#share"; shb.style.marginTop = "14px"; rank.appendChild(shb); }
+  if (s.sailed) {
+    var ra = el("div", "acts"); ra.style.marginTop = "14px";
+    var lb = el("a", "btn ghost", "My logbook" + (s.voyages ? " (" + s.voyages + ")" : "")); lb.href = "#logbook"; ra.appendChild(lb);
+    var shb = el("a", "btn ghost", "Share my passport"); shb.href = "#share"; ra.appendChild(shb);
+    rank.appendChild(ra);
+  }
   hero.appendChild(rank); $view.appendChild(hero);
   installBanner();
 
@@ -390,6 +455,7 @@ function buildSlot(line, ship, hit) {
     if (mine) b.disabled = true; else { b.setAttribute("aria-pressed", "true"); b.setAttribute("aria-label", "Remove stamp for " + ship.name); }
   } else { b.appendChild(el("span", "blank", "Tap to stamp")); b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "Stamp " + ship.name); }
   if (!soon && !mine) b.addEventListener("click", function () {
+    if (stamps[ship.id] && sailingsOf(ship).length) { openSheet(line, ship); return; }
     var want = !stamps[ship.id];
     var p = setStamp(ship, want);
     slot.replaceWith(slot = buildSlot(line, ship, want)); updateHead(line); checkAch();
@@ -412,7 +478,7 @@ function buildSlot(line, ship, hit) {
     var a = el("a", "", "Find sailings"); a.href = shipUrl(line, ship); a.target = "_blank"; a.rel = "noopener"; a.setAttribute("aria-label", "Find sailings for " + ship.name);
     slot.appendChild(a);
   }
-  var more = el("button", "linkbtn", on ? "Year, nights and more" : "Wish list and more"); more.type = "button";
+  var more = el("button", "linkbtn", on ? "Log a sailing and more" : "Wish list and more"); more.type = "button";
   more.setAttribute("aria-label", "More options for " + ship.name);
   more.addEventListener("click", function () { openSheet(line, ship); });
   slot.appendChild(more);
@@ -563,22 +629,47 @@ function openSheet(line, ship) {
     sh.appendChild(el("h2", "", ship.name));
     if (soon) sh.appendChild(el("p", "sheet-note", ship.year ? "Launches in " + ship.year + ". You can stamp it once it's sailing." : "Coming soon. You can stamp it once it's sailing."));
     if (on) {
-      var f = el("form", "sheet-form"), i = infoOf(ship);
-      f.appendChild(el("h3", "", "Your time on board"));
-      var l1 = el("label", "", "Year you last sailed on her"); l1.htmlFor = "sh-year";
-      var ys = el("select"); ys.id = "sh-year"; var o0 = el("option", "", "Not sure"); o0.value = ""; ys.appendChild(o0);
+      var list = sailingsOf(ship), box = el("div", "sheet-form");
+      box.appendChild(el("h3", "", list.length ? "Your sailings on this ship" : "Log your sailings on this ship"));
+      if (!list.length) box.appendChild(el("p", "sheet-note", "Add each cruise to count your nights at sea and destinations."));
+      list.forEach(function (x) {
+        var row = el("div", "sailrow"), txt = el("span", "", whenLabel(x) + ", " + nightsLabel(x.nights) + (x.dest ? ", " + x.dest : ""));
+        var rm = el("button", "linkbtn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove sailing from " + whenLabel(x));
+        rm.addEventListener("click", function () { rm.disabled = true; removeSailing(x).then(function () { checkAch(true); draw(); }); });
+        row.appendChild(txt); row.appendChild(rm); box.appendChild(row);
+      });
+      sh.appendChild(box);
+      var f = el("form", "sheet-form");
+      f.appendChild(el("h3", "", "Add a sailing"));
+      var grid = el("div", "sailgrid");
+      function fld(id, label, node) { var w = el("div"), l = el("label", "", label); l.htmlFor = id; node.id = id; w.appendChild(l); w.appendChild(node); grid.appendChild(w); return node; }
+      var ms = fld("sh-month", "Month", el("select")); var m0 = el("option", "", "Not sure"); m0.value = ""; ms.appendChild(m0);
+      MONTHS.forEach(function (m, k) { var o = el("option", "", m); o.value = String(k + 1); ms.appendChild(o); });
+      var ys = fld("sh-year", "Year", el("select"));
       for (var y = new Date().getFullYear(); y >= 1970; y--) { var o = el("option", "", String(y)); o.value = String(y); ys.appendChild(o); }
-      ys.value = i.year ? String(i.year) : "";
-      var l2 = el("label", "", "Total nights on board (all sailings)"); l2.htmlFor = "sh-nights";
-      var ni = el("input"); ni.id = "sh-nights"; ni.type = "number"; ni.min = "1"; ni.max = "2000"; ni.inputMode = "numeric"; ni.value = i.nights || "";
-      var sv = el("button", "btn dark", "Save"); sv.type = "submit";
-      f.appendChild(l1); f.appendChild(ys); f.appendChild(l2); f.appendChild(ni); f.appendChild(sv);
+      var ni = fld("sh-nights", "Nights", el("input")); ni.type = "number"; ni.min = "1"; ni.max = "400"; ni.inputMode = "numeric"; ni.required = true;
+      f.appendChild(grid);
+      var dl = el("label", "", "Where did you sail?"); dl.htmlFor = "sh-dest";
+      var ds = el("select"); ds.id = "sh-dest"; ds.required = true; var d0 = el("option", "", "Choose a destination"); d0.value = ""; ds.appendChild(d0);
+      DESTS.forEach(function (d) { var o2 = el("option", "", d); o2.value = d; ds.appendChild(o2); });
+      var sv = el("button", "btn dark", "Add sailing"); sv.type = "submit";
+      f.appendChild(dl); f.appendChild(ds); f.appendChild(sv);
       f.addEventListener("submit", function (e) {
-        e.preventDefault(); sv.disabled = true;
-        var n = Math.max(0, Math.min(2000, parseInt(ni.value, 10) || 0));
-        setInfo(ship, ys.value ? +ys.value : 0, n).then(function (ok) { sv.disabled = false; if (ok) { notify("Saved."); checkAch(); } });
+        e.preventDefault();
+        var n = Math.max(0, Math.min(400, parseInt(ni.value, 10) || 0));
+        if (!n) { ni.focus(); return; } if (!ds.value) { ds.focus(); return; }
+        sv.disabled = true;
+        addSailing(ship, { year: +ys.value, month: ms.value ? +ms.value : 0, nights: n, dest: ds.value }).then(function (ok) { if (ok) { notify("Sailing added."); checkAch(); } draw(); });
       });
       sh.appendChild(f);
+      if (!mine) {
+        var un = el("button", "linkbtn", list.length ? "Remove this stamp and its sailings" : "Remove this stamp"); un.type = "button"; var armed = false;
+        un.addEventListener("click", function () {
+          if (list.length && !armed) { armed = true; un.textContent = "Tap again to remove the stamp and " + list.length + (list.length === 1 ? " sailing" : " sailings"); return; }
+          un.disabled = true; setStamp(ship, false).then(function () { checkAch(true); draw(); });
+        });
+        sh.appendChild(un);
+      }
     } else if (!soon) {
       var st = el("button", "btn dark", "Stamp this ship"); st.type = "button";
       st.addEventListener("click", function () { setStamp(ship, true).then(function () { checkAch(); draw(); }); });
@@ -696,21 +787,60 @@ function renderAch() {
   var f = el("div", "form"); f.style.maxWidth = "none";
   f.appendChild(el("h1", "", "Achievements"));
   f.appendChild(el("p", "note", "Rank: " + r.name + ". " + Object.keys(un).length + " of " + ACH.length + " unlocked."));
-  var grid = el("div", "medals");
-  ACH.forEach(function (a) {
-    var m = el("div", "medal" + (un[a.id] ? "" : " locked"));
-    m.appendChild(el("span", "disc", a.g));
-    var d = el("div"); d.appendChild(el("b", "", a.t)); d.appendChild(el("span", "", un[a.id] ? "Unlocked" : a.d)); m.appendChild(d); grid.appendChild(m);
+  CATS.forEach(function (cat) {
+    var items = ACH.filter(function (a) { return a.cat === cat; }), got = items.filter(function (a) { return un[a.id]; }).length;
+    var sh = el("div", "section-h"); sh.appendChild(el("h2", "", cat)); sh.appendChild(el("span", "note", got + " of " + items.length)); f.appendChild(sh);
+    var next = null; items.forEach(function (a) { if (!next && a.key && !un[a.id]) next = a; });
+    if (next) {
+      var have = Math.min(s[next.key], next.goal);
+      f.appendChild(el("p", "note", "Next: " + next.t + ". " + have + " of " + next.goal + "."));
+      var m = el("div", "meter"), mi = el("i"); mi.style.width = Math.round(have / next.goal * 100) + "%"; m.appendChild(mi); m.style.margin = "0 0 12px"; f.appendChild(m);
+    }
+    var grid = el("div", "medals");
+    items.forEach(function (a) {
+      var md = el("div", "medal" + (un[a.id] ? "" : " locked"));
+      md.appendChild(el("span", "disc", a.g));
+      var d = el("div"); d.appendChild(el("b", "", a.t)); d.appendChild(el("span", "", un[a.id] ? "Unlocked. " + a.d : a.d)); md.appendChild(d); grid.appendChild(md);
+    });
+    f.appendChild(grid);
   });
-  f.appendChild(grid);
-  var sh = el("div", "section-h"); sh.appendChild(el("h2", "", "Fleet tiers")); f.appendChild(sh);
+  var sh2 = el("div", "section-h"); sh2.appendChild(el("h2", "", "Fleet tiers")); f.appendChild(sh2);
   var g2 = el("div", "medals");
   LINES.forEach(function (line) {
-    var st = lineStats(line), m = el("a", "medal" + (st.sailed ? "" : " locked")); m.href = "#line-" + line.id; m.style.textDecoration = "none";
-    m.appendChild(el("span", "disc", st.pct + "%"));
-    var d = el("div"); d.appendChild(el("b", "", line.name)); d.appendChild(el("span", "", st.sailed ? tierOf(st) + ", " + st.sailed + " of " + st.total : "No stamps yet")); m.appendChild(d); g2.appendChild(m);
+    var st = lineStats(line), m2 = el("a", "medal" + (st.sailed ? "" : " locked")); m2.href = "#line-" + line.id; m2.style.textDecoration = "none";
+    m2.appendChild(el("span", "disc", st.pct + "%"));
+    var d2 = el("div"); d2.appendChild(el("b", "", line.name)); d2.appendChild(el("span", "", st.sailed ? tierOf(st) + ", " + st.sailed + " of " + st.total : "No stamps yet")); m2.appendChild(d2); g2.appendChild(m2);
   });
   f.appendChild(g2); $view.appendChild(f);
+}
+
+/* ---------- logbook ---------- */
+function renderLog() {
+  var s = allStats(), f = el("div", "form"); f.style.maxWidth = "none";
+  f.appendChild(el("h1", "", "My logbook"));
+  var tally = el("div", "tally");
+  [[s.voyages, "Sailings"], [s.nights, "Nights at sea"], [s.dests, "Destinations"]].forEach(function (x) { var d = el("div"); d.appendChild(el("b", "", String(x[0]))); d.appendChild(el("span", "", x[1])); tally.appendChild(d); });
+  f.appendChild(tally);
+  var rows = [];
+  LINES.forEach(function (line) { shipsOf(line).forEach(function (ship) { sailingsOf(ship).forEach(function (x) { rows.push({ line: line, ship: ship, x: x }); }); }); });
+  rows.sort(function (a, b) { return (b.x.year - a.x.year) || ((b.x.month || 0) - (a.x.month || 0)); });
+  if (!rows.length) f.appendChild(el("p", "note", "No sailings logged yet. Open a ship you have stamped and tap \"Log a sailing and more\"."));
+  var ul = el("ul", "results"), lastYear = 0;
+  rows.forEach(function (r) {
+    if (r.x.year !== lastYear) { lastYear = r.x.year; var yh = el("li", "logyear", String(r.x.year)); ul.appendChild(yh); }
+    var li = el("li"), bt = el("button"); bt.type = "button";
+    bt.appendChild(document.createTextNode(r.ship.name)); bt.appendChild(el("small", "", r.line.name + ". " + whenLabel(r.x) + ", " + nightsLabel(r.x.nights) + (r.x.dest ? ", " + r.x.dest : "")));
+    bt.addEventListener("click", function () { openSheet(r.line, r.ship); });
+    li.appendChild(bt); ul.appendChild(li);
+  });
+  f.appendChild(ul);
+  if (Object.keys(s.dest).length) {
+    var sh = el("div", "section-h"); sh.appendChild(el("h2", "", "Where you've sailed")); f.appendChild(sh);
+    var g = el("div", "medals");
+    Object.keys(s.dest).sort(function (a, b) { return s.dest[b] - s.dest[a]; }).forEach(function (d) { var md = el("div", "medal"); md.appendChild(el("span", "disc", String(s.dest[d]))); var dd = el("div"); dd.appendChild(el("b", "", d)); dd.appendChild(el("span", "", s.dest[d] === 1 ? "1 sailing" : s.dest[d] + " sailings")); md.appendChild(dd); g.appendChild(md); });
+    f.appendChild(g);
+  }
+  $view.appendChild(f);
 }
 
 /* ---------- sign in ---------- */
@@ -859,6 +989,7 @@ function route() {
   else if (h === "profile") renderProfile();
   else if (h === "signin") renderSignin();
   else if (h === "share") renderShare();
+  else if (h === "logbook") renderLog();
   else renderHome();
   window.scrollTo(0, 0);
 }
