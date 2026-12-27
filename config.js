@@ -5,7 +5,7 @@ window.CRUISE_PASSPORT_CONFIG = {
   supabaseAnonKey: "sb_publishable_dtRSYfrqfsi5UG1Prr7vRA_nKjFwNtu",
   privacyUrl: "https://www.swblack.com.au/privacy-policy/",
   /* The public address of the app, printed on share cards. For example "passport.swblack.com.au". */
-  shareUrl: "swblacktravel.github.io/cruise-passport",
+  shareUrl: "cruisepassport.app",
   hubspot: {
     portalId: "",
     formId: "",
