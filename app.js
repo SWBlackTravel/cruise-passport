@@ -67,6 +67,7 @@ var stamps = {};          /* official ship id -> true */
 var custom = {};          /* line id -> [{ id, name }] */
 var sailings = [];        /* [{ id, ship_id, custom_id, year, month, nights, dest }] */
 var wishes = {};          /* official ship id -> true */
+var pins = [];            /* cruise line ids the member put at the top, in their order */
 var booked = [];          /* upcoming cruises: [{ id, ship_id, date "YYYY-MM-DD", nights, dest, cabin, note }] */
 var RULES = {};           /* line id -> [{ program, tier, nights, cruises }] in tier order */
 var members = {};         /* line id -> the member's loyalty program number (signed-in members only) */
@@ -80,8 +81,8 @@ var pageAt = {}, turning = false, current = null, pendingEmail = "";
 function lsGet(k) { try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
-function saveGuest() { if (!user) lsSet(GUEST_KEY, { stamps: stamps, custom: custom, sailings: sailings, wishes: wishes, tiers: tiers, booked: booked }); }
-function loadGuest() { var g = lsGet(GUEST_KEY) || {}; stamps = g.stamps || {}; custom = g.custom || {}; sailings = g.sailings || []; wishes = g.wishes || {}; tiers = g.tiers || {}; booked = g.booked || []; }
+function saveGuest() { if (!user) lsSet(GUEST_KEY, { stamps: stamps, custom: custom, sailings: sailings, wishes: wishes, tiers: tiers, booked: booked, pins: pins }); }
+function loadGuest() { var g = lsGet(GUEST_KEY) || {}; stamps = g.stamps || {}; custom = g.custom || {}; sailings = g.sailings || []; wishes = g.wishes || {}; tiers = g.tiers || {}; booked = g.booked || []; pins = g.pins || []; }
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function byId(id) { for (var i = 0; i < LINES.length; i++) if (LINES[i].id === id) return LINES[i]; return null; }
@@ -260,6 +261,8 @@ function loadCloud() {
         if (res.data) booked.push({ id: res.data.id, ship_id: +b.ship_id, date: b.date, time: b.time || "", nights: b.nights, dest: b.dest || "", cabin: b.cabin || "", ctype: b.ctype || "", note: b.note || "" });
       }));
     });
+    pins = ((profile && profile.pinned_lines) || []).filter(function (id) { return byId(id); });
+    if (!pins.length && guest.pins && guest.pins.length) { pins = guest.pins.filter(function (id) { return byId(id); }); jobs.push(sb.from("profiles").update({ pinned_lines: pins }).eq("id", user.id)); }
     lsDel(GUEST_KEY);
     return Promise.all(jobs);
   });
@@ -433,6 +436,20 @@ function trackText(t) {
   } else out += " That is the top tier.";
   return out;
 }
+function savePins() {
+  pins = pins.filter(function (id, i) { return byId(id) && pins.indexOf(id) === i; });
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  if (profile) profile.pinned_lines = pins.slice();
+  return sb.from("profiles").update({ pinned_lines: pins }).eq("id", user.id).then(function (r) {
+    if (r.error) { notify("Your order didn't save. Check your connection and try again."); return false; } return true;
+  });
+}
+/* Passport order: the member's own list first, then their favourite, then lines they have stamped, then the rest. */
+function orderedLines() {
+  var fav = profile && profile.fav_line;
+  return LINES.map(function (l, i) { var p = pins.indexOf(l.id), st = lineStats(l); return { l: l, k: p !== -1 ? p : l.id === fav ? 1000 : st.sailed ? 2000 - Math.min(st.sailed, 900) : 5000 + i }; })
+    .sort(function (a, b) { return a.k - b.k; }).map(function (x) { return x.l; });
+}
 function setMember(line, no) {
   var before = members[line.id];
   if (no) members[line.id] = no; else delete members[line.id];
@@ -588,12 +605,14 @@ function renderHome() {
   ACH.forEach(function (a) { var d = el("span", "disc" + (un[a.id] ? "" : " locked"), a.g); d.title = a.t; strip.appendChild(d); });
   $view.appendChild(strip);
 
-  var ph = el("div", "section-h"); ph.appendChild(el("h2", "", "Choose a passport")); $view.appendChild(ph);
+  var ph = el("div", "section-h"); ph.appendChild(el("h2", "", "Choose a passport"));
+  var ar = el("a", "linkbtn", pins.length ? "Change the order" : "Put my cruise lines first"); ar.href = "#arrange"; ph.appendChild(ar); $view.appendChild(ph);
   var shelf = el("div", "shelf"), fav = profile && profile.fav_line;
-  LINES.slice().sort(function (a, b) { return (b.id === fav) - (a.id === fav); }).forEach(function (line) {
+  orderedLines().forEach(function (line) {
     var st = lineStats(line), a = el("a", "cover"); a.href = "#line-" + line.id; a.style.setProperty("--c", line.c);
     a.setAttribute("aria-label", line.name + " passport, " + st.sailed + " of " + st.total + " ships stamped");
-    if (line.id === fav) a.appendChild(el("span", "fav", "Your favourite"));
+    if (pins.indexOf(line.id) !== -1) a.appendChild(el("span", "fav", "No. " + (pins.indexOf(line.id) + 1)));
+    else if (line.id === fav) a.appendChild(el("span", "fav", "Your favourite"));
     a.appendChild(el("span", "pp", "Passport")); a.appendChild(emblem()); a.appendChild(el("span", "ln", line.name));
     var cp = el("span", "cp"), mm = el("span", "meter"), ii = el("i"); mm.style.display = "block"; ii.style.width = st.pct + "%"; mm.appendChild(ii); cp.appendChild(mm);
     cp.appendChild(el("span", "", st.sailed + "/" + st.total + (st.sailed ? "  " + tierOf(st) : "")));
@@ -1092,6 +1111,38 @@ function renderAch() {
   f.appendChild(g2); $view.appendChild(f);
 }
 
+/* ---------- arrange passports ---------- */
+function renderArrange() {
+  var f = el("div", "form"); f.style.maxWidth = "none";
+  var back = el("a", "back", "\u2190 All passports"); back.href = "#home"; f.appendChild(back);
+  f.appendChild(el("h1", "", "My cruise lines"));
+  f.appendChild(el("p", "note", "Choose the cruise lines that matter most to you and put them in order. They show first on your home page. The rest follow, with lines you have sailed ahead of the others."));
+  var ol = el("ol", "arrange");
+  function move(i, d) { var j = i + d; if (j < 0 || j >= pins.length) return; var t = pins[i]; pins[i] = pins[j]; pins[j] = t; savePins().then(route); }
+  pins.forEach(function (id, i) {
+    var line = byId(id), li = el("li"); li.appendChild(el("b", "", (i + 1) + ". " + line.name));
+    var ctl = el("span", "rowacts");
+    function btn(label, aria, fn, off) { var b = el("button", "btn ghost sm", label); b.type = "button"; b.setAttribute("aria-label", aria + " " + line.name); b.disabled = !!off; b.addEventListener("click", fn); ctl.appendChild(b); }
+    btn("\u2191", "Move up", function () { move(i, -1); }, i === 0);
+    btn("\u2193", "Move down", function () { move(i, 1); }, i === pins.length - 1);
+    btn("Remove", "Remove", function () { pins.splice(i, 1); savePins().then(route); });
+    li.appendChild(ctl); ol.appendChild(li);
+  });
+  if (!pins.length) f.appendChild(el("p", "note", "Nothing chosen yet. Add your first cruise line below."));
+  f.appendChild(ol);
+  var rest = LINES.filter(function (l) { return pins.indexOf(l.id) === -1; });
+  if (rest.length) {
+    var af = el("form", "sheet-form"); af.appendChild(el("h3", "", pins.length ? "Add another cruise line" : "Add a cruise line"));
+    var ll = el("label", "", "Cruise line"); ll.htmlFor = "ar-line"; var ls = el("select"); ls.id = "ar-line";
+    orderedLines().filter(function (l) { return pins.indexOf(l.id) === -1; }).forEach(function (l) { var o = el("option", "", l.name); o.value = l.id; ls.appendChild(o); });
+    var go = el("button", "btn dark", "Add to my list"); go.type = "submit";
+    [ll, ls, go].forEach(function (n) { af.appendChild(n); });
+    af.addEventListener("submit", function (e) { e.preventDefault(); go.disabled = true; pins.push(ls.value); savePins().then(route); });
+    f.appendChild(af);
+  }
+  $view.appendChild(f);
+}
+
 /* ---------- feedback ---------- */
 function renderFeedback() {
   var f = el("div", "form");
@@ -1387,6 +1438,7 @@ function route() {
   else if (/^year-\d{4}$/.test(h)) renderShare(+h.slice(5));
   else if (h === "logbook") renderLog();
   else if (h === "cards") renderCards();
+  else if (h === "arrange") renderArrange();
   else if (h === "feedback") renderFeedback();
   else if (h === "wishlist") renderPick("wish");
   else if (h === "upcoming") renderPick("book");

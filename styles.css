@@ -353,3 +353,9 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .start .section-h { margin: 0; }
 .info .qlabel { display: block; font-weight: 600; margin: 18px 0 6px; }
 .info #shipq { width: 100%; max-width: 520px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--desk-2); color: inherit; font: inherit; margin-bottom: 12px; }
+
+/* ---------- arrange passports ---------- */
+.arrange { list-style: none; padding: 0; margin: 0 0 8px; }
+.arrange li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--rule); }
+.arrange .rowacts { gap: 6px; }
+.section-h .linkbtn { font-size: 14px; }
