@@ -344,3 +344,12 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .ytf { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; display: block; }
 .yt figcaption { font-size: 13px; line-height: 1.4; margin-top: 6px; }
 .yt figcaption a { color: inherit; }
+
+/* ---------- get started checklist ---------- */
+.start { border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; margin: 0 0 18px; background: var(--desk-2); }
+.start ul { list-style: none; padding: 0; margin: 6px 0 8px; }
+.start li a { display: block; padding: 8px 0; color: inherit; text-decoration: none; border-bottom: 1px dashed var(--rule); }
+.start li.done a { opacity: .55; }
+.start .section-h { margin: 0; }
+.info .qlabel { display: block; font-weight: 600; margin: 18px 0 6px; }
+.info #shipq { width: 100%; max-width: 520px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--desk-2); color: inherit; font: inherit; margin-bottom: 12px; }

@@ -46,6 +46,10 @@ var ACH = [].concat(
     { id: "heritage", cat: "Extras", g: "H", t: "Gone, Not Forgotten", d: "Add a ship that has left the fleet", ok: function (s) { return s.custom >= 1; } },
     { id: "wish", cat: "Extras", g: "W", t: "Eyes on the Horizon", d: "Add a ship to your wish list", ok: function (s) { return s.wishes >= 1; } },
     { id: "wish5", cat: "Extras", g: "W5", t: "Dream Sheet", d: "Add 5 ships to your wish list", ok: function (s) { return s.wishes >= 5; } },
+    { id: "booked", cat: "Extras", g: "\u2693", t: "On the Horizon", d: "Add an upcoming cruise", ok: function (s) { return s.booked >= 1; } },
+    { id: "card", cat: "Extras", g: "No.", t: "Card Carrying", d: "Save a loyalty membership number", ok: function (s) { return s.cards >= 1; } },
+    { id: "suite", cat: "Extras", g: "S", t: "Suite Life", d: "Log a sailing in a suite", ok: function (s) { return s.suite; } },
+    { id: "cabins3", cat: "Extras", g: "x3", t: "Tried Them All", d: "Log sailings in 3 different cabin types", ok: function (s) { return s.ctypes >= 3; } },
     { id: "papers", cat: "Extras", g: "ID", t: "Papers in Order", d: "Fill in your profile", ok: function (s) { return s.profile; } }
   ]);
 var CATS = ["Ships", "Nights at sea", "Sailings", "Destinations", "Cruise lines", "Loyalty", "Extras"];
@@ -67,7 +71,7 @@ var booked = [];          /* upcoming cruises: [{ id, ship_id, date "YYYY-MM-DD"
 var RULES = {};           /* line id -> [{ program, tier, nights, cruises }] in tier order */
 var members = {};         /* line id -> the member's loyalty program number (signed-in members only) */
 var tiers = {};           /* line id -> the member's loyalty tier with that line */
-var GUEST_KEY = "swb-cruise-passport-guest-v2", ACH_KEY = "swb-cruise-passport-ach-v2";
+var START_KEY = "swb-cruise-passport-start-hidden", GUEST_KEY = "swb-cruise-passport-guest-v2", ACH_KEY = "swb-cruise-passport-ach-v2";
 var achSeen = null, ready = false;
 var $view = document.getElementById("view");
 var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -128,7 +132,7 @@ function tierOf(st) {
   return name;
 }
 function allStats() {
-  var s = { sailed: 0, total: 0, lines: 0, bestLine: 0, bestPct: 0, complete: 0, newSailed: 0, custom: 0, nights: 0, wishes: Object.keys(wishes).length, pct: {},
+  var s = { sailed: 0, total: 0, lines: 0, bestLine: 0, bestPct: 0, complete: 0, newSailed: 0, custom: 0, nights: 0, wishes: Object.keys(wishes).length, pct: {}, booked: booked.length, cards: Object.keys(members).length, ctypes: 0, suite: false,
     voyages: sailings.length, longest: 0, years: 0, maxYear: 0, dests: 0, dest: {}, river: false, ocean: false, profile: !!(profile && profile.first_name) };
   LINES.forEach(function (line) {
     var st = lineStats(line);
@@ -138,13 +142,14 @@ function allStats() {
     line.ships.forEach(function (sh) { if (sh.tag === "new" && stamps[sh.id]) s.newSailed++; });
     s.custom += (custom[line.id] || []).length;
   });
-  var perYear = {};
+  var perYear = {}, ctSeen = {};
   sailings.forEach(function (x) {
     s.nights += x.nights || 0; s.longest = Math.max(s.longest, x.nights || 0);
     perYear[x.year] = (perYear[x.year] || 0) + 1;
+    if (x.ctype) { ctSeen[x.ctype] = 1; if (/suite/i.test(x.ctype)) s.suite = true; }
     if (x.dest) { s.dest[x.dest] = (s.dest[x.dest] || 0) + 1; if (RIVERS[x.dest]) s.river = true; else s.ocean = true; }
   });
-  s.years = Object.keys(perYear).length; s.dests = Object.keys(s.dest).length;
+  s.ctypes = Object.keys(ctSeen).length; s.years = Object.keys(perYear).length; s.dests = Object.keys(s.dest).length;
   Object.keys(perYear).forEach(function (y) { s.maxYear = Math.max(s.maxYear, perYear[y]); });
   return s;
 }
@@ -282,6 +287,16 @@ function addSailing(ship, d) {
       if (r.error) { notify("That sailing didn't save. Check your connection and try again."); return false; }
       row.id = r.data.id; sailings.push(row); return true;
     });
+  });
+}
+function updateSailing(x, d) {
+  var old = { year: x.year, month: x.month, nights: x.nights, dest: x.dest, cabin: x.cabin, ctype: x.ctype, note: x.note };
+  x.year = d.year; x.month = d.month || 0; x.nights = d.nights; x.dest = d.dest || ""; x.cabin = d.cabin || ""; x.ctype = d.ctype || ""; x.note = d.note || "";
+  if (!user) { saveGuest(); return Promise.resolve(true); }
+  return sb.from("sailings").update({ year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null, cabin: x.cabin || null, cabin_type: x.ctype || null, note: x.note || null }).eq("id", x.id).eq("user_id", user.id).then(function (r) {
+    if (!r.error) return true;
+    Object.keys(old).forEach(function (k) { x[k] = old[k]; });
+    notify("Your changes didn't save. Check your connection and try again."); return false;
   });
 }
 function removeSailing(x) {
@@ -495,6 +510,19 @@ function renderHome() {
     });
     $view.appendChild(up); tickCounts();
   }
+  var steps = [[s.sailed > 0, "Stamp a ship you have sailed on", LINES[0] ? "#line-" + ((profile && profile.fav_line && byId(profile.fav_line)) ? profile.fav_line : LINES[0].id) : "#home"],
+    [s.voyages > 0, "Log a sailing with its nights and cabin", "#logbook"], [booked.length > 0, "Add your next cruise and start the countdown", "#upcoming"],
+    [Object.keys(wishes).length > 0, "Put a ship on your wish list", "#wishlist"]];
+  if (user) steps.push([Object.keys(members).length > 0, "Save a loyalty membership number", "#cards"]);
+  var doneN = steps.filter(function (x) { return x[0]; }).length;
+  if (doneN < steps.length && !lsGet(START_KEY)) {
+    var gs = el("section", "start"), gh = el("div", "section-h"); gh.appendChild(el("h2", "", "Get started")); gh.appendChild(el("span", "note", doneN + " of " + steps.length + " done")); gs.appendChild(gh);
+    var gl = el("ul");
+    steps.forEach(function (x) { var li = el("li", x[0] ? "done" : ""), a = el("a", "", (x[0] ? "\u2713 " : "\u25CB ") + x[1]); a.href = x[2]; li.appendChild(a); gl.appendChild(li); });
+    gs.appendChild(gl);
+    var gx = el("button", "linkbtn", "Hide this list"); gx.type = "button"; gx.addEventListener("click", function () { lsSet(START_KEY, 1); gs.remove(); }); gs.appendChild(gx);
+    $view.appendChild(gs);
+  }
   var hero = el("section", "hero");
   hero.appendChild(el("h1", "", profile && profile.first_name ? profile.first_name + ", here are your passports" : "One passport for every cruise line"));
   hero.appendChild(el("p", "", "Open a passport, turn the pages and stamp every ship you have sailed on. Fill a fleet to earn its top tier."));
@@ -674,7 +702,7 @@ function buildPage(line, idx) {
       var mi = el("input"); mi.id = "mem-in"; mi.type = "text"; mi.maxLength = 40; mi.placeholder = "Loyalty or past guest number"; mi.value = members[line.id] || ""; mi.autocomplete = "off"; mi.autocapitalize = "characters";
       var mb = el("button", "btn dark sm", "Save"); mb.type = "submit";
       mf.appendChild(ml); mf.appendChild(mi); mf.appendChild(mb);
-      mf.addEventListener("submit", function (e) { e.preventDefault(); mb.disabled = true; setMember(line, mi.value.trim()).then(function (ok) { mb.disabled = false; if (ok) notify(mi.value.trim() ? "Membership number saved." : "Membership number removed."); }); });
+      mf.addEventListener("submit", function (e) { e.preventDefault(); mb.disabled = true; setMember(line, mi.value.trim()).then(function (ok) { mb.disabled = false; if (ok) notify(mi.value.trim() ? "Membership number saved." : "Membership number removed."); if (ok) checkAch(); }); });
       page.appendChild(mf);
       page.appendChild(el("p", "idnote", "Only you can see this number. Find all your numbers under Loyalty numbers on the home page."));
     } else if (configured) page.appendChild(el("p", "idnote", "Sign in to keep your " + line.name + " membership number here."));
@@ -797,12 +825,16 @@ function openSheet(line, ship, book) {
       list.forEach(function (x) {
         var row = el("div", "sailrow"), txt = el("span", "", whenLabel(x) + ", " + nightsLabel(x.nights) + (x.dest ? ", " + x.dest : "") + cabinText(x) + (x.note ? ". " + x.note : ""));
         var rm = el("button", "linkbtn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove sailing from " + whenLabel(x));
-        rm.addEventListener("click", function () { rm.disabled = true; removeSailing(x).then(function () { checkAch(true); draw(); }); });
-        row.appendChild(txt); row.appendChild(rm); box.appendChild(row);
+        rm.addEventListener("click", function () { rm.disabled = true; if (sh._sedit === x) sh._sedit = null; removeSailing(x).then(function () { checkAch(true); draw(); }); });
+        var ed0 = el("button", "linkbtn", "Edit"); ed0.type = "button"; ed0.setAttribute("aria-label", "Edit sailing from " + whenLabel(x));
+        ed0.addEventListener("click", function () { sh._sedit = x; draw(); var t = document.getElementById("sh-nights"); if (t) t.scrollIntoView({ block: "center" }); });
+        var ctl0 = el("span", "rowacts"); ctl0.appendChild(ed0); ctl0.appendChild(rm);
+        row.appendChild(txt); row.appendChild(ctl0); box.appendChild(row);
       });
       sh.appendChild(box);
       var f = el("form", "sheet-form");
-      f.appendChild(el("h3", "", "Add a sailing"));
+      var sed = sh._sedit && sailings.indexOf(sh._sedit) !== -1 ? sh._sedit : null;
+      f.appendChild(el("h3", "", sed ? "Edit this sailing" : "Add a sailing"));
       var grid = el("div", "sailgrid");
       function fld(id, label, node) { var w = el("div"), l = el("label", "", label); l.htmlFor = id; node.id = id; w.appendChild(l); w.appendChild(node); grid.appendChild(w); return node; }
       var ms = fld("sh-month", "Month", el("select")); var m0 = el("option", "", "Not sure"); m0.value = ""; ms.appendChild(m0);
@@ -815,15 +847,21 @@ function openSheet(line, ship, book) {
       var ds = el("select"); ds.id = "sh-dest"; ds.required = true; var d0 = el("option", "", "Choose a destination"); d0.value = ""; ds.appendChild(d0);
       DESTS.forEach(function (d) { var o2 = el("option", "", d); o2.value = d; ds.appendChild(o2); });
       var sv = el("button", "btn dark", "Add sailing"); sv.type = "submit";
-      var cf = cabinFields("sh"), ci = cf.no;
+      var cf = cabinFields("sh", sed), ci = cf.no;
       var nl2 = el("label", "", "Note (optional)"); nl2.htmlFor = "sh-note"; var no = el("input"); no.id = "sh-note"; no.type = "text"; no.maxLength = 280; no.placeholder = "What you want to remember"; no.autocomplete = "off";
       f.appendChild(dl); f.appendChild(ds); f.appendChild(cf.node); f.appendChild(nl2); f.appendChild(no); f.appendChild(sv);
+      if (sed) {
+        ys.value = String(sed.year); ms.value = sed.month ? String(sed.month) : ""; ni.value = String(sed.nights); if (sed.dest) ds.value = sed.dest; no.value = sed.note || "";
+        sv.textContent = "Save changes";
+        var sc = el("button", "linkbtn", "Cancel"); sc.type = "button"; sc.addEventListener("click", function () { sh._sedit = null; draw(); }); f.appendChild(sc);
+      }
       f.addEventListener("submit", function (e) {
         e.preventDefault();
         var n = Math.max(0, Math.min(400, parseInt(ni.value, 10) || 0));
         if (!n) { ni.focus(); return; } if (!ds.value) { ds.focus(); return; }
         sv.disabled = true;
-        addSailing(ship, { year: +ys.value, month: ms.value ? +ms.value : 0, nights: n, dest: ds.value, cabin: ci.value.trim(), ctype: cf.type.value, note: no.value.trim() }).then(function (ok) { if (ok) { notify("Sailing added."); checkAch(); } draw(); });
+        var sd = { year: +ys.value, month: ms.value ? +ms.value : 0, nights: n, dest: ds.value, cabin: ci.value.trim(), ctype: cf.type.value, note: no.value.trim() };
+        (sed ? updateSailing(sed, sd) : addSailing(ship, sd)).then(function (ok) { if (ok) { sh._sedit = null; notify(sed ? "Sailing updated." : "Sailing added."); checkAch(); } draw(); });
       });
       sh.appendChild(f);
       if (!mine) {
@@ -873,7 +911,7 @@ function openSheet(line, ship, book) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(bd.value) || daysTo(bd.value) < 0) { bd.focus(); return; } if (!n) { bn.focus(); return; }
           bs.disabled = true;
           var tv = /^\d{2}:\d{2}/.test(bt2.value) ? bt2.value.slice(0, 5) : "", dd = { date: bd.value, time: tv, nights: n, dest: bds.value, cabin: bci.value.trim(), ctype: bcf.type.value };
-          (edb ? updateBooked(edb, dd) : addBooked(ship, dd)).then(function (ok) { if (ok) { sh._book = false; sh._edit = null; notify(edb ? "Cruise updated." : "Upcoming cruise saved. The countdown is on your home page."); } draw(); });
+          (edb ? updateBooked(edb, dd) : addBooked(ship, dd)).then(function (ok) { if (ok) { sh._book = false; sh._edit = null; notify(edb ? "Cruise updated." : "Upcoming cruise saved. The countdown is on your home page."); checkAch(); } draw(); });
         });
         bx.appendChild(bf);
       }
@@ -1155,7 +1193,7 @@ function renderCards() {
     [sl, ss, nl, ni, sb2].forEach(function (n) { af.appendChild(n); });
     af.addEventListener("submit", function (e) {
       e.preventDefault(); var v = ni.value.trim(); if (!v) { ni.focus(); return; }
-      sb2.disabled = true; setMember(byId(ss.value), v).then(function (ok) { if (ok) notify("Membership number saved."); route(); });
+      sb2.disabled = true; setMember(byId(ss.value), v).then(function (ok) { if (ok) notify("Membership number saved."); if (ok) checkAch(); route(); });
     });
     f.appendChild(af);
   }
@@ -1215,7 +1253,7 @@ function renderSignin() {
     go.disabled = true; msg.className = "okmsg"; msg.textContent = "Sending...";
     sb.auth.signInWithOtp({ email: v, options: { emailRedirectTo: location.href.split("#")[0] } }).then(function (r) {
       go.disabled = false;
-      if (r.error) { msg.className = "err"; msg.textContent = "We couldn't send that email. " + (r.error.message || "Please try again in a minute."); return; }
+      if (r.error) { msg.className = "err"; msg.textContent = /rate limit/i.test(r.error.message || "") ? "We've sent a lot of sign-in emails in the last hour. Please try again a little later, or use the most recent code we emailed you." : "We couldn't send that email. " + (r.error.message || "Please try again in a minute."); return; }
       pendingEmail = v; codeBox.hidden = false;
       msg.textContent = "Check your inbox for an email from us. Tap the link, or type the code below.";
     });
@@ -1329,6 +1367,7 @@ function route() {
   if (user && profile && !profile.onboarded && h !== "profile") h = "profile";
   if (user && h === "signin") h = "home";
   var line = h.indexOf("line-") === 0 ? byId(h.slice(5)) : null;
+  var deep = /^ship-\d+$/.test(h) ? findShip(h.slice(5)) : null; if (deep) line = deep.line;
   if (sheetOpen) { sheetOpen.back.remove(); sheetOpen = null; }
   turning = false; current = null; $view.textContent = "";
   var pnav = document.getElementById("nav-profile");
@@ -1337,7 +1376,10 @@ function route() {
     var a = document.getElementById("nav-" + n[0]), on = n[1] === h || (n[0] === "home" && line);
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
-  if (line) renderPassport(line);
+  if (line) {
+    renderPassport(line, !!deep);
+    if (deep) { var dsp = shipsOf(line).filter(function (x) { return String(x.id) === h.slice(5); })[0]; if (dsp) openSheet(line, dsp); }
+  }
   else if (h === "achievements") renderAch();
   else if (h === "profile") renderProfile();
   else if (h === "signin") renderSignin();
