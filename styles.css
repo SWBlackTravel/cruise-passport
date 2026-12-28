@@ -310,3 +310,4 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .foot a { color: var(--gold-hi); }
 .form .sheet-form textarea { background: #fff; color: var(--paper-ink); color-scheme: light; width: 100%; }
 @media print { .foot { display: none; } }
+.sheet-form form { display: flex; flex-direction: column; gap: 8px; }
