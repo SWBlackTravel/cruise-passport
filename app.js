@@ -67,16 +67,12 @@ var stamps = {};          /* official ship id -> true */
 var custom = {};          /* line id -> [{ id, name }] */
 var sailings = [];        /* [{ id, ship_id, custom_id, year, month, nights, dest }] */
 var wishes = {};          /* official ship id -> true */
-var travellers = [];      /* passport holders on this login: [{ id, name, icon, is_child, is_primary }] */
-var me = null;            /* id of the passport holder being viewed */
-var ICONS = { anchor: "\u2693", ship: "\uD83D\uDEA2", sail: "\u26F5", buoy: "\uD83D\uDEDF", compass: "\uD83E\uDDED", dolphin: "\uD83D\uDC2C", whale: "\uD83D\uDC33", penguin: "\uD83D\uDC27", palm: "\uD83C\uDF34", star: "\u2B50", parrot: "\uD83E\uDD9C", turtle: "\uD83D\uDC22" };
 var pins = [];            /* cruise line ids the member put at the top, in their order */
 var booked = [];          /* upcoming cruises: [{ id, ship_id, date "YYYY-MM-DD", nights, dest, cabin, note }] */
 var RULES = {};           /* line id -> [{ program, tier, nights, cruises }] in tier order */
 var members = {};         /* line id -> the member's loyalty program number (signed-in members only) */
 var tiers = {};           /* line id -> the member's loyalty tier with that line */
-var START_KEY = "swb-cruise-passport-start-hidden", GUEST_KEY = "swb-cruise-passport-guest-v2", ACH_KEY = "swb-cruise-passport-ach-v2", ME_KEY = "swb-cruise-passport-me-", WITH_KEY = "swb-cruise-passport-with";
-function achKey() { return ACH_KEY + (user && me ? ":" + me : ""); }
+var START_KEY = "swb-cruise-passport-start-hidden", GUEST_KEY = "swb-cruise-passport-guest-v2", ACH_KEY = "swb-cruise-passport-ach-v2";
 var achSeen = null, ready = false;
 var $view = document.getElementById("view");
 var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -179,10 +175,10 @@ function notify(text) { toastQ.push({ text: text, plain: true }); showToast(); }
 function unlocked() { var s = allStats(), u = {}; ACH.forEach(function (a) { if (a.ok(s)) u[a.id] = true; }); return u; }
 function checkAch(silent) {
   var u = unlocked();
-  if (!achSeen) { achSeen = lsGet(achKey()); if (!achSeen) { achSeen = u; silent = true; } }
+  if (!achSeen) { achSeen = lsGet(ACH_KEY); if (!achSeen) { achSeen = u; silent = true; } }
   var fresh = ACH.filter(function (a) { return u[a.id] && !achSeen[a.id]; });
   if (!silent && fresh.length) celebrate(fresh);
-  achSeen = u; lsSet(achKey(), u); showToast();
+  achSeen = u; lsSet(ACH_KEY, u); showToast();
 }
 /* Full-screen celebration when achievements unlock. Several at once are shown one after another. */
 var celQ = [], celOpen = null;
@@ -237,48 +233,19 @@ function logoImg(cls) { var i = el("img", cls || "brandmark"); i.src = "logo.png
 function loadCloud() {
   return Promise.all([
     sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-    sb.from("travellers").select("id,name,icon,is_child,is_primary").eq("user_id", user.id).order("id").limit(20)
-  ]).then(function (r) {
-    if (r[0].error) throw r[0].error; if (r[1].error) throw r[1].error;
-    profile = r[0].data || { id: user.id, onboarded: false };
-    travellers = r[1].data || [];
-    if (travellers.length) return;
-    return sb.from("travellers").insert({ user_id: user.id, name: (profile.first_name || "Me").slice(0, 40) }).select("id,name,icon,is_child,is_primary").single().then(function (t) {
-      if (t.error) throw t.error; travellers = [t.data];
-    });
-  }).then(function () {
-    var want = lsGet(ME_KEY + user.id), hit = travellers.filter(function (t) { return String(t.id) === String(want); })[0];
-    me = (hit || primaryTraveller()).id;
-    return loadTraveller(true);
-  });
-}
-function primaryTraveller() { return travellers.filter(function (t) { return t.is_primary; })[0] || travellers[0]; }
-function meT() { return travellers.filter(function (t) { return t.id === me; })[0] || null; }
-function meName() { var t = user && meT(); return t ? t.name : ((profile && profile.first_name) || ""); }
-function isMePrimary() { var t = meT(); return !t || t.is_primary; }
-function iconOf(t) { return ICONS[t.icon] || ICONS.anchor; }
-function switchTo(id) {
-  if (id === me) return Promise.resolve();
-  me = id; lsSet(ME_KEY + user.id, id); achSeen = null;
-  return loadTraveller(false).then(function () { checkAch(true); route(); settleBooked(); })
-    .catch(function () { notify("We couldn't open that passport. Check your connection and try again."); });
-}
-/* Loads everything that belongs to the passport holder currently selected. */
-function loadTraveller(first) {
-  return Promise.all([
-    Promise.resolve({ data: profile }),
-    sb.from("stamps").select("ship_id").eq("traveller_id", me).limit(5000),
-    sb.from("custom_ships").select("id,line_id,name").eq("traveller_id", me).limit(1000),
-    sb.from("wishes").select("ship_id").eq("traveller_id", me).limit(5000),
-    sb.from("line_tiers").select("line_id,tier").eq("traveller_id", me).limit(500),
-    sb.from("sailings").select("id,ship_id,custom_ship_id,year,month,nights,destination,cabin,cabin_type,note").eq("traveller_id", me).limit(5000),
-    sb.from("memberships").select("line_id,member_no").eq("traveller_id", me).limit(500),
-    sb.from("upcoming_cruises").select("id,ship_id,sail_date,sail_time,nights,destination,cabin,cabin_type,note").eq("traveller_id", me).limit(500)
+    sb.from("stamps").select("ship_id").eq("user_id", user.id).limit(5000),
+    sb.from("custom_ships").select("id,line_id,name").eq("user_id", user.id).limit(1000),
+    sb.from("wishes").select("ship_id").eq("user_id", user.id).limit(5000),
+    sb.from("line_tiers").select("line_id,tier").eq("user_id", user.id).limit(500),
+    sb.from("sailings").select("id,ship_id,custom_ship_id,year,month,nights,destination,cabin,cabin_type,note").eq("user_id", user.id).limit(5000),
+    sb.from("memberships").select("line_id,member_no").eq("user_id", user.id).limit(500),
+    sb.from("upcoming_cruises").select("id,ship_id,sail_date,sail_time,nights,destination,cabin,cabin_type,note").eq("user_id", user.id).limit(500)
   ]).then(function (r) {
     booked = ((r[7] && r[7].data) || []).map(function (x) { return { id: x.id, ship_id: x.ship_id, date: x.sail_date, time: x.sail_time || "", nights: x.nights, dest: x.destination || "", cabin: x.cabin || "", ctype: x.cabin_type || "", note: x.note || "" }; });
     members = {}; ((r[6] && r[6].data) || []).forEach(function (x) { members[x.line_id] = x.member_no; });
     for (var e = 0; e < r.length; e++) if (r[e].error) throw r[e].error;
-    var guest = first && isMePrimary() ? (lsGet(GUEST_KEY) || {}) : {};
+    var guest = lsGet(GUEST_KEY) || {};
+    profile = r[0].data || { id: user.id, onboarded: false };
     stamps = {}; custom = {}; wishes = {}; tiers = {};
     r[1].data.forEach(function (x) { stamps[x.ship_id] = true; });
     r[2].data.forEach(function (x) { (custom[x.line_id] = custom[x.line_id] || []).push({ id: x.id, name: x.name }); });
@@ -290,32 +257,32 @@ function loadTraveller(first) {
     var jobs = [], newStamps = Object.keys(guest.stamps || {}).filter(function (id) { return !stamps[id] && /^\d+$/.test(id); });
     if (newStamps.length) {
       newStamps.forEach(function (id) { stamps[id] = true; });
-      jobs.push(sb.from("stamps").upsert(newStamps.map(function (id) { return { user_id: user.id, traveller_id: me, ship_id: +id }; }), { onConflict: "traveller_id,ship_id", ignoreDuplicates: true }));
+      jobs.push(sb.from("stamps").upsert(newStamps.map(function (id) { return { user_id: user.id, ship_id: +id }; }), { onConflict: "user_id,ship_id", ignoreDuplicates: true }));
     }
     /* sailings logged as a guest on official ships (ones on guest-added ships follow below) */
     var offs = gs.filter(function (x) { return x.ship_id && /^\d+$/.test(String(x.ship_id)) && stamps[x.ship_id]; });
-    if (offs.length) jobs.push(sb.from("sailings").insert(offs.map(function (x) { return { user_id: user.id, traveller_id: me, ship_id: +x.ship_id, year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null, cabin: x.cabin || null, cabin_type: x.ctype || null, note: x.note || null }; })).select("id,ship_id,year,month,nights,destination,cabin,cabin_type,note").then(function (res) {
+    if (offs.length) jobs.push(sb.from("sailings").insert(offs.map(function (x) { return { user_id: user.id, ship_id: +x.ship_id, year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null, cabin: x.cabin || null, cabin_type: x.ctype || null, note: x.note || null }; })).select("id,ship_id,year,month,nights,destination,cabin,cabin_type,note").then(function (res) {
       (res.data || []).forEach(function (x) { sailings.push({ id: x.id, ship_id: x.ship_id, custom_id: null, year: x.year, month: x.month || 0, nights: x.nights, dest: x.destination || "", cabin: x.cabin || "", ctype: x.cabin_type || "", note: x.note || "" }); });
     }));
     var newWishes = Object.keys(guest.wishes || {}).filter(function (id) { return !wishes[id] && /^\d+$/.test(id); });
     if (newWishes.length) {
       newWishes.forEach(function (id) { wishes[id] = true; });
-      jobs.push(sb.from("wishes").upsert(newWishes.map(function (id) { return { user_id: user.id, traveller_id: me, ship_id: +id }; }), { onConflict: "traveller_id,ship_id", ignoreDuplicates: true }));
+      jobs.push(sb.from("wishes").upsert(newWishes.map(function (id) { return { user_id: user.id, ship_id: +id }; }), { onConflict: "user_id,ship_id", ignoreDuplicates: true }));
     }
     Object.keys(guest.tiers || {}).forEach(function (lid) {
       if (tiers[lid] || !byId(lid) || !guest.tiers[lid]) return;
       tiers[lid] = guest.tiers[lid];
-      jobs.push(sb.from("line_tiers").upsert({ user_id: user.id, traveller_id: me, line_id: lid, tier: guest.tiers[lid] }, { onConflict: "traveller_id,line_id" }));
+      jobs.push(sb.from("line_tiers").upsert({ user_id: user.id, line_id: lid, tier: guest.tiers[lid] }, { onConflict: "user_id,line_id" }));
     });
     Object.keys(guest.custom || {}).forEach(function (lid) {
       (guest.custom[lid] || []).forEach(function (c) {
         var have = (custom[lid] || []).some(function (x) { return x.name.toLowerCase() === c.name.toLowerCase(); });
         if (have || !byId(lid)) return;
-        jobs.push(sb.from("custom_ships").insert({ user_id: user.id, traveller_id: me, line_id: lid, name: c.name }).select("id,name").single().then(function (res) {
+        jobs.push(sb.from("custom_ships").insert({ user_id: user.id, line_id: lid, name: c.name }).select("id,name").single().then(function (res) {
           if (!res.data) return;
           (custom[lid] = custom[lid] || []).push({ id: res.data.id, name: res.data.name });
           var mine = gs.filter(function (x) { return String(x.custom_id) === String(c.id); });
-          if (mine.length) return sb.from("sailings").insert(mine.map(function (x) { return { user_id: user.id, traveller_id: me, custom_ship_id: res.data.id, year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null, cabin: x.cabin || null, cabin_type: x.ctype || null, note: x.note || null }; })).select("id,year,month,nights,destination,cabin,cabin_type,note").then(function (r2) {
+          if (mine.length) return sb.from("sailings").insert(mine.map(function (x) { return { user_id: user.id, custom_ship_id: res.data.id, year: x.year, month: x.month || null, nights: x.nights, destination: x.dest || null, cabin: x.cabin || null, cabin_type: x.ctype || null, note: x.note || null }; })).select("id,year,month,nights,destination,cabin,cabin_type,note").then(function (r2) {
             (r2.data || []).forEach(function (x) { sailings.push({ id: x.id, ship_id: null, custom_id: res.data.id, year: x.year, month: x.month || 0, nights: x.nights, dest: x.destination || "", cabin: x.cabin || "", ctype: x.cabin_type || "", note: x.note || "" }); });
           });
         }));
@@ -323,13 +290,13 @@ function loadTraveller(first) {
     });
     (guest.booked || []).forEach(function (b) {
       if (!findShip(b.ship_id) || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || "")) return;
-      jobs.push(sb.from("upcoming_cruises").insert({ user_id: user.id, traveller_id: me, ship_id: +b.ship_id, sail_date: b.date, sail_time: b.time || null, nights: b.nights, destination: b.dest || null, cabin: b.cabin || null, cabin_type: b.ctype || null, note: b.note || null }).select("id").single().then(function (res) {
+      jobs.push(sb.from("upcoming_cruises").insert({ user_id: user.id, ship_id: +b.ship_id, sail_date: b.date, sail_time: b.time || null, nights: b.nights, destination: b.dest || null, cabin: b.cabin || null, cabin_type: b.ctype || null, note: b.note || null }).select("id").single().then(function (res) {
         if (res.data) booked.push({ id: res.data.id, ship_id: +b.ship_id, date: b.date, time: b.time || "", nights: b.nights, dest: b.dest || "", cabin: b.cabin || "", ctype: b.ctype || "", note: b.note || "" });
       }));
     });
     pins = ((profile && profile.pinned_lines) || []).filter(function (id) { return byId(id); });
     if (!pins.length && guest.pins && guest.pins.length) { pins = guest.pins.filter(function (id) { return byId(id); }); jobs.push(sb.from("profiles").update({ pinned_lines: pins }).eq("id", user.id)); }
-    if (first && isMePrimary()) lsDel(GUEST_KEY);
+    lsDel(GUEST_KEY);
     return Promise.all(jobs);
   });
 }
@@ -337,8 +304,8 @@ function setStamp(ship, on) {
   var lost = on ? [] : sailingsOf(ship);
   if (on) stamps[ship.id] = true; else { delete stamps[ship.id]; sailings = sailings.filter(function (x) { return lost.indexOf(x) === -1; }); }
   if (!user) { saveGuest(); return Promise.resolve(true); }
-  var q = on ? sb.from("stamps").upsert({ user_id: user.id, traveller_id: me, ship_id: ship.id }, { onConflict: "traveller_id,ship_id", ignoreDuplicates: true })
-             : sb.from("sailings").delete().eq("traveller_id", me).eq("ship_id", ship.id).then(function (r0) { return r0.error ? r0 : sb.from("stamps").delete().eq("traveller_id", me).eq("ship_id", ship.id); });
+  var q = on ? sb.from("stamps").upsert({ user_id: user.id, ship_id: ship.id }, { onConflict: "user_id,ship_id", ignoreDuplicates: true })
+             : sb.from("sailings").delete().eq("user_id", user.id).eq("ship_id", ship.id).then(function (r0) { return r0.error ? r0 : sb.from("stamps").delete().eq("user_id", user.id).eq("ship_id", ship.id); });
   return q.then(function (r) {
     if (!r.error) return true;
     if (on) delete stamps[ship.id]; else { stamps[ship.id] = true; sailings = sailings.concat(lost); }
@@ -352,7 +319,7 @@ function addSailing(ship, d) {
   return first.then(function (ok) {
     if (!ok) return false;
     if (!user) { sailings.push(row); saveGuest(); return true; }
-    return sb.from("sailings").insert({ user_id: user.id, traveller_id: me, ship_id: row.ship_id, custom_ship_id: row.custom_id, year: row.year, month: row.month || null, nights: row.nights, destination: row.dest || null, cabin: row.cabin || null, cabin_type: row.ctype || null, note: row.note || null }).select("id").single().then(function (r) {
+    return sb.from("sailings").insert({ user_id: user.id, ship_id: row.ship_id, custom_ship_id: row.custom_id, year: row.year, month: row.month || null, nights: row.nights, destination: row.dest || null, cabin: row.cabin || null, cabin_type: row.ctype || null, note: row.note || null }).select("id").single().then(function (r) {
       if (r.error) { notify("That sailing didn't save. Check your connection and try again."); return false; }
       row.id = r.data.id; sailings.push(row); return true;
     });
@@ -381,7 +348,7 @@ function addCustom(line, name) {
     var c = { id: "g" + Date.now(), name: name };
     (custom[line.id] = custom[line.id] || []).push(c); saveGuest(); return Promise.resolve(c);
   }
-  return sb.from("custom_ships").insert({ user_id: user.id, traveller_id: me, line_id: line.id, name: name }).select("id,name").single().then(function (r) {
+  return sb.from("custom_ships").insert({ user_id: user.id, line_id: line.id, name: name }).select("id,name").single().then(function (r) {
     if (r.error) { notify("That ship didn't save. Check your connection and try again."); return null; }
     var c2 = { id: r.data.id, name: r.data.name }; (custom[line.id] = custom[line.id] || []).push(c2); return c2;
   });
@@ -395,8 +362,8 @@ function removeCustom(line, ship) {
 function setWish(ship, on) {
   if (on) wishes[ship.id] = true; else delete wishes[ship.id];
   if (!user) { saveGuest(); return Promise.resolve(true); }
-  var q = on ? sb.from("wishes").upsert({ user_id: user.id, traveller_id: me, ship_id: ship.id }, { onConflict: "traveller_id,ship_id", ignoreDuplicates: true })
-             : sb.from("wishes").delete().eq("traveller_id", me).eq("ship_id", ship.id);
+  var q = on ? sb.from("wishes").upsert({ user_id: user.id, ship_id: ship.id }, { onConflict: "user_id,ship_id", ignoreDuplicates: true })
+             : sb.from("wishes").delete().eq("user_id", user.id).eq("ship_id", ship.id);
   return q.then(function (r) {
     if (!r.error) return true;
     if (on) delete wishes[ship.id]; else wishes[ship.id] = true;
@@ -415,7 +382,7 @@ function bookedOf(ship) { return booked.filter(function (b) { return String(b.sh
 function addBooked(ship, d) {
   var row = { id: "g" + Date.now(), ship_id: ship.id, date: d.date, time: d.time || "", nights: d.nights, dest: d.dest || "", cabin: d.cabin || "", ctype: d.ctype || "", note: d.note || "" };
   if (!user) { booked.push(row); saveGuest(); return Promise.resolve(true); }
-  return sb.from("upcoming_cruises").insert({ user_id: user.id, traveller_id: me, ship_id: ship.id, sail_date: row.date, sail_time: row.time || null, nights: row.nights, destination: row.dest || null, cabin: row.cabin || null, cabin_type: row.ctype || null, note: row.note || null }).select("id").single().then(function (r) {
+  return sb.from("upcoming_cruises").insert({ user_id: user.id, ship_id: ship.id, sail_date: row.date, sail_time: row.time || null, nights: row.nights, destination: row.dest || null, cabin: row.cabin || null, cabin_type: row.ctype || null, note: row.note || null }).select("id").single().then(function (r) {
     if (r.error) { notify("That cruise didn't save. Check your connection and try again."); return false; }
     row.id = r.data.id; booked.push(row); return true;
   });
@@ -522,39 +489,11 @@ function orderedLines() {
   return LINES.map(function (l, i) { var p = pins.indexOf(l.id), st = lineStats(l); return { l: l, k: p !== -1 ? p : nx[l.id] != null ? 500 + Math.max(0, Math.min(nx[l.id], 400)) : l.id === fav ? 1000 : st.sailed ? 2000 - Math.min(st.sailed, 900) : 5000 + i }; })
     .sort(function (a, b) { return a.k - b.k; }).map(function (x) { return x.l; });
 }
-/* "Who else was on board": tick boxes for the other passports on this login. */
-function withBox(prefix) {
-  var others = user ? travellers.filter(function (t) { return t.id !== me; }) : [];
-  if (!others.length) return { node: null, ids: function () { return []; } };
-  var saved = lsGet(WITH_KEY) || [], fs = el("fieldset", "withbox"); fs.appendChild(el("legend", "", "Who else was on board?"));
-  var boxes = others.map(function (t) {
-    var l = el("label", "check"), c = el("input"); c.type = "checkbox"; c.id = prefix + "-with-" + t.id; l.htmlFor = c.id; c.checked = saved.indexOf(t.id) !== -1;
-    l.appendChild(c); l.appendChild(el("span", "", iconOf(t) + " " + t.name)); fs.appendChild(l); return { t: t, c: c };
-  });
-  return { node: fs, ids: function () { var ids = boxes.filter(function (b) { return b.c.checked; }).map(function (b) { return b.t.id; }); lsSet(WITH_KEY, ids); return ids; } };
-}
-/* Copies a sailing or an upcoming cruise onto other passports on this login. */
-function addForOthers(kind, ship, d, ids) {
-  if (!user || !ids.length || ship.tag === "mine") return Promise.resolve(0);
-  var rows = ids.map(function (tid) {
-    return kind === "sailing"
-      ? { user_id: user.id, traveller_id: tid, ship_id: ship.id, year: d.year, month: d.month || null, nights: d.nights, destination: d.dest || null, cabin: d.cabin || null, cabin_type: d.ctype || null, note: d.note || null }
-      : { user_id: user.id, traveller_id: tid, ship_id: ship.id, sail_date: d.date, sail_time: d.time || null, nights: d.nights, destination: d.dest || null, cabin: d.cabin || null, cabin_type: d.ctype || null };
-  });
-  var first = kind === "sailing"
-    ? sb.from("stamps").upsert(ids.map(function (tid) { return { user_id: user.id, traveller_id: tid, ship_id: ship.id }; }), { onConflict: "traveller_id,ship_id", ignoreDuplicates: true })
-    : Promise.resolve({});
-  return Promise.resolve(first).then(function (r) {
-    if (r && r.error) throw r.error;
-    return sb.from(kind === "sailing" ? "sailings" : "upcoming_cruises").insert(rows);
-  }).then(function (r) { if (r.error) throw r.error; return ids.length; })
-    .catch(function () { notify("Saved for " + meName() + ", but not for the others. Try adding it from their passports."); return 0; });
-}
 function setMember(line, no) {
   var before = members[line.id];
   if (no) members[line.id] = no; else delete members[line.id];
-  var q = no ? sb.from("memberships").upsert({ user_id: user.id, traveller_id: me, line_id: line.id, member_no: no, updated_at: new Date().toISOString() }, { onConflict: "traveller_id,line_id" })
-             : sb.from("memberships").delete().eq("traveller_id", me).eq("line_id", line.id);
+  var q = no ? sb.from("memberships").upsert({ user_id: user.id, line_id: line.id, member_no: no, updated_at: new Date().toISOString() }, { onConflict: "user_id,line_id" })
+             : sb.from("memberships").delete().eq("user_id", user.id).eq("line_id", line.id);
   return q.then(function (r) {
     if (!r.error) return true;
     if (before) members[line.id] = before; else delete members[line.id];
@@ -569,8 +508,8 @@ function setTier(line, tier) {
   var before = tiers[line.id];
   if (tier) tiers[line.id] = tier; else delete tiers[line.id];
   if (!user) { saveGuest(); return Promise.resolve(true); }
-  var q = tier ? sb.from("line_tiers").upsert({ user_id: user.id, traveller_id: me, line_id: line.id, tier: tier, updated_at: new Date().toISOString() }, { onConflict: "traveller_id,line_id" })
-               : sb.from("line_tiers").delete().eq("traveller_id", me).eq("line_id", line.id);
+  var q = tier ? sb.from("line_tiers").upsert({ user_id: user.id, line_id: line.id, tier: tier, updated_at: new Date().toISOString() }, { onConflict: "user_id,line_id" })
+               : sb.from("line_tiers").delete().eq("user_id", user.id).eq("line_id", line.id);
   return q.then(function (r) {
     if (!r.error) return true;
     if (before) tiers[line.id] = before; else delete tiers[line.id];
@@ -615,17 +554,6 @@ function renderHome() {
     if (configured) { var ba = el("a", "btn", "Sign in"); ba.href = "#signin"; b.appendChild(ba); }
     $view.appendChild(b);
   }
-  if (user && travellers.length) {
-    var sw = el("nav", "who"); sw.setAttribute("aria-label", "Whose passport");
-    travellers.forEach(function (t) {
-      var b = el("button", "whochip" + (t.id === me ? " on" : "")); b.type = "button"; b.setAttribute("aria-pressed", t.id === me ? "true" : "false");
-      b.appendChild(el("span", "ico", iconOf(t))); b.appendChild(el("span", "", t.name));
-      b.addEventListener("click", function () { b.disabled = true; switchTo(t.id); });
-      sw.appendChild(b);
-    });
-    var fam = el("a", "whochip add", travellers.length > 1 ? "Manage" : "+ Add family"); fam.href = "#family"; sw.appendChild(fam);
-    $view.appendChild(sw);
-  }
   var nextUp = booked.filter(function (b) { return findShip(b.ship_id); }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
   if (nextUp.length) {
     var up = el("section", "upnext"); up.appendChild(el("h2", "", nextUp.length === 1 ? "Your next cruise" : "Your upcoming cruises"));
@@ -652,7 +580,7 @@ function renderHome() {
     $view.appendChild(gs);
   }
   var hero = el("section", "hero");
-  hero.appendChild(el("h1", "", user && !isMePrimary() ? meName() + "'s passports" : profile && profile.first_name ? profile.first_name + ", here are your passports" : "One passport for every cruise line"));
+  hero.appendChild(el("h1", "", profile && profile.first_name ? profile.first_name + ", here are your passports" : "One passport for every cruise line"));
   hero.appendChild(el("p", "", "Open a passport, turn the pages and stamp every ship you have sailed on. Fill a fleet to earn its top tier."));
   var rank = el("div", "rank"), row = el("div", "rank-row");
   row.appendChild(el("span", "rank-name", r.name));
@@ -788,7 +716,7 @@ function buildSlot(line, ship, hit) {
   return slot;
 }
 function mrz(line, st) {
-  var nm = (meName() || "GUEST").toUpperCase().replace(/[^A-Z ]/g, "").replace(/ +/g, "<");
+  var nm = ((profile && profile.first_name) || "GUEST").toUpperCase().replace(/[^A-Z ]/g, "").replace(/ +/g, "<");
   var l1 = "P<SWB" + nm + "<<" + line.name.toUpperCase().replace(/[^A-Z ]/g, "").replace(/ +/g, "<");
   var l2 = line.id.toUpperCase() + String(st.sailed).padStart(3, "0") + "<" + String(st.total).padStart(3, "0") + "<" + String(st.pct).padStart(3, "0") + "PCT";
   while (l1.length < 40) l1 += "<"; while (l2.length < 40) l2 += "<";
@@ -802,7 +730,7 @@ function buildPage(line, idx) {
   head.appendChild(el("span", "", String(idx + 1).padStart(2, "0") + " / " + String(pages.length).padStart(2, "0")));
   page.appendChild(head);
   if (pg.type === "id") {
-    var name = meName() || "Guest";
+    var name = (profile && profile.first_name) || "Guest";
     var g = el("div", "idgrid"); g.appendChild(el("div", "photo", name.charAt(0).toUpperCase()));
     var f = el("div", "fields");
     [["Name", name, 1], ["Issued by", "S.W. Black Travel", 1], ["Cruise line", line.name, 1], ["Ships stamped", st.sailed + " of " + st.total, 0], ["Fleet covered", st.pct + "%", 0]].forEach(function (x) {
@@ -981,8 +909,7 @@ function openSheet(line, ship, book) {
       var sv = el("button", "btn dark", "Add sailing"); sv.type = "submit";
       var cf = cabinFields("sh", sed), ci = cf.no;
       var nl2 = el("label", "", "Note (optional)"); nl2.htmlFor = "sh-note"; var no = el("input"); no.id = "sh-note"; no.type = "text"; no.maxLength = 280; no.placeholder = "What you want to remember"; no.autocomplete = "off";
-      var wb = sed || mine ? { node: null, ids: function () { return []; } } : withBox("sh");
-      f.appendChild(dl); f.appendChild(ds); f.appendChild(cf.node); f.appendChild(nl2); f.appendChild(no); if (wb.node) f.appendChild(wb.node); f.appendChild(sv);
+      f.appendChild(dl); f.appendChild(ds); f.appendChild(cf.node); f.appendChild(nl2); f.appendChild(no); f.appendChild(sv);
       if (sed) {
         ys.value = String(sed.year); ms.value = sed.month ? String(sed.month) : ""; ni.value = String(sed.nights); if (sed.dest) ds.value = sed.dest; no.value = sed.note || "";
         sv.textContent = "Save changes";
@@ -994,12 +921,7 @@ function openSheet(line, ship, book) {
         if (!n) { ni.focus(); return; } if (!ds.value) { ds.focus(); return; }
         sv.disabled = true;
         var sd = { year: +ys.value, month: ms.value ? +ms.value : 0, nights: n, dest: ds.value, cabin: ci.value.trim(), ctype: cf.type.value, note: no.value.trim() };
-        var wids = wb.ids();
-        (sed ? updateSailing(sed, sd) : addSailing(ship, sd)).then(function (ok) {
-          if (!ok) { draw(); return; }
-          sh._sedit = null;
-          return (sed ? Promise.resolve(0) : addForOthers("sailing", ship, sd, wids)).then(function (n) { notify(sed ? "Sailing updated." : n ? "Sailing added to " + (n + 1) + " passports." : "Sailing added."); checkAch(); draw(); });
-        });
+        (sed ? updateSailing(sed, sd) : addSailing(ship, sd)).then(function (ok) { if (ok) { sh._sedit = null; notify(sed ? "Sailing updated." : "Sailing added."); checkAch(); } draw(); });
       });
       sh.appendChild(f);
       if (!mine) {
@@ -1041,8 +963,7 @@ function openSheet(line, ship, book) {
         var bcf = cabinFields("bk", edb), bci = bcf.no; bci.autocomplete = "off";
         if (edb && edb.dest) bds.value = edb.dest;
         var bs = el("button", "btn dark", edb ? "Save changes" : "Save upcoming cruise"); bs.type = "submit";
-        var bwb = edb ? { node: null, ids: function () { return []; } } : withBox("bk");
-        [bdl, bds, bcf.node, bwb.node, bs].forEach(function (n) { if (n) bf.appendChild(n); });
+        [bdl, bds, bcf.node, bs].forEach(function (n) { bf.appendChild(n); });
         var bc = el("button", "linkbtn", "Cancel"); bc.type = "button"; bc.addEventListener("click", function () { sh._edit = null; sh._book = false; draw(); }); bf.appendChild(bc);
         bf.addEventListener("submit", function (e) {
           e.preventDefault();
@@ -1050,12 +971,7 @@ function openSheet(line, ship, book) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(bd.value) || daysTo(bd.value) < 0) { bd.focus(); return; } if (!n) { bn.focus(); return; }
           bs.disabled = true;
           var tv = /^\d{2}:\d{2}/.test(bt2.value) ? bt2.value.slice(0, 5) : "", dd = { date: bd.value, time: tv, nights: n, dest: bds.value, cabin: bci.value.trim(), ctype: bcf.type.value };
-          var bids = bwb.ids();
-          (edb ? updateBooked(edb, dd) : addBooked(ship, dd)).then(function (ok) {
-            if (!ok) { draw(); return; }
-            sh._book = false; sh._edit = null;
-            return (edb ? Promise.resolve(0) : addForOthers("booked", ship, dd, bids)).then(function (n) { notify(edb ? "Cruise updated." : n ? "Upcoming cruise saved to " + (n + 1) + " passports." : "Upcoming cruise saved. The countdown is on your home page."); checkAch(); draw(); });
-          });
+          (edb ? updateBooked(edb, dd) : addBooked(ship, dd)).then(function (ok) { if (ok) { sh._book = false; sh._edit = null; notify(edb ? "Cruise updated." : "Upcoming cruise saved. The countdown is on your home page."); checkAch(); } draw(); });
         });
         bx.appendChild(bf);
       }
@@ -1104,7 +1020,7 @@ function drawCard() {
   function sp(text, y, size, gap) { x.font = "700 " + size + "px Lato, Arial, sans-serif"; var t = text.split("").join(String.fromCharCode(8202).repeat(gap)); x.fillText(t, W / 2, y); }
   sp("CRUISE PASSPORT", 400, 34, 6);
   x.fillStyle = "#ffffff"; x.font = "800 84px 'League Spartan', Arial, sans-serif";
-  var nm = meName() ? meName().toUpperCase() : "MY PASSPORT"; if (nm.length > 16) nm = nm.slice(0, 16);
+  var nm = profile && profile.first_name ? profile.first_name.toUpperCase() : "MY PASSPORT"; if (nm.length > 16) nm = nm.slice(0, 16);
   x.fillText(nm, W / 2, 500);
   x.fillStyle = "#d8c690"; x.font = "700 64px 'League Spartan', Arial, sans-serif"; x.fillText(r.name, W / 2, 590);
   var cols = [[s.sailed, "SHIPS"], [s.lines, "CRUISE LINES"], s.nights ? [s.nights, "NIGHTS AT SEA"] : [Object.keys(unlocked()).length, "ACHIEVEMENTS"]];
@@ -1234,75 +1150,6 @@ function renderAch() {
     var d2 = el("div"); d2.appendChild(el("b", "", line.name)); d2.appendChild(el("span", "", st.sailed ? tierOf(st) + ", " + st.sailed + " of " + st.total : "No stamps yet")); m2.appendChild(d2); g2.appendChild(m2);
   });
   f.appendChild(g2); $view.appendChild(f);
-}
-
-/* ---------- family passports ---------- */
-function renderFamily() {
-  var f = el("div", "form"); f.style.maxWidth = "none";
-  var back = el("a", "back", "\u2190 All passports"); back.href = "#home"; f.appendChild(back);
-  f.appendChild(el("h1", "", "Family passports"));
-  if (!user) { f.appendChild(el("p", "note", "Sign in to keep a passport for each person in your family under one login.")); var a0 = el("a", "btn dark", "Sign in"); a0.href = "#signin"; f.appendChild(a0); $view.appendChild(f); return; }
-  f.appendChild(el("p", "note", "Keep a passport for each person you cruise with, all under your login. Everyone gets their own stamps, sailings, wish list and achievements. When you log a sailing you can tick who else was on board."));
-  function iconPick(cur) {
-    var row = el("div", "icons"), val = cur || "anchor";
-    Object.keys(ICONS).forEach(function (k) {
-      var b = el("button", "iconbtn" + (k === val ? " on" : ""), ICONS[k]); b.type = "button"; b.setAttribute("aria-label", k + " icon"); b.setAttribute("aria-pressed", k === val ? "true" : "false");
-      b.addEventListener("click", function () { val = k; Array.prototype.forEach.call(row.children, function (c) { c.className = "iconbtn"; c.setAttribute("aria-pressed", "false"); }); b.className = "iconbtn on"; b.setAttribute("aria-pressed", "true"); });
-      row.appendChild(b);
-    });
-    return { node: row, value: function () { return val; } };
-  }
-  travellers.forEach(function (t) {
-    var c = el("form", "famcard"), top = el("div", "famtop");
-    top.appendChild(el("span", "ico", iconOf(t))); top.appendChild(el("b", "", t.name + (t.is_primary ? " (you)" : t.is_child ? " (child)" : "")));
-    c.appendChild(top);
-    var nl = el("label", "", "Name"); nl.htmlFor = "fam-n-" + t.id; var ni = el("input"); ni.id = "fam-n-" + t.id; ni.type = "text"; ni.maxLength = 40; ni.required = true; ni.value = t.name; ni.autocomplete = "off";
-    var ip = iconPick(t.icon), sv = el("button", "btn dark sm", "Save"); sv.type = "submit";
-    c.appendChild(nl); c.appendChild(ni); c.appendChild(el("span", "lab", "Icon")); c.appendChild(ip.node);
-    var acts = el("div", "acts"); acts.appendChild(sv);
-    if (t.id !== me) { var op = el("button", "btn ghost sm", "Open this passport"); op.type = "button"; op.addEventListener("click", function () { switchTo(t.id).then(function () { location.hash = "#home"; }); }); acts.appendChild(op); }
-    if (!t.is_primary) {
-      var rm = el("button", "linkbtn", "Remove"); rm.type = "button"; var armed = false;
-      rm.addEventListener("click", function () {
-        if (!armed) { armed = true; rm.textContent = "Tap again to delete " + t.name + "'s passport and everything in it"; return; }
-        rm.disabled = true;
-        sb.from("travellers").delete().eq("id", t.id).eq("user_id", user.id).then(function (r) {
-          if (r.error) { notify("That passport wasn't removed. Try again."); route(); return; }
-          travellers = travellers.filter(function (x) { return x.id !== t.id; });
-          if (me === t.id) { me = null; switchTo(primaryTraveller().id).then(function () { location.hash = "#family"; route(); }); } else route();
-        });
-      });
-      acts.appendChild(rm);
-    }
-    c.appendChild(acts);
-    c.addEventListener("submit", function (e) {
-      e.preventDefault(); var v = ni.value.trim(); if (!v) { ni.focus(); return; }
-      sv.disabled = true;
-      sb.from("travellers").update({ name: v, icon: ip.value() }).eq("id", t.id).eq("user_id", user.id).then(function (r) {
-        if (r.error) notify("Not saved. Check your connection and try again."); else { t.name = v; t.icon = ip.value(); notify("Saved."); }
-        route();
-      });
-    });
-    f.appendChild(c);
-  });
-  if (travellers.length < 8) {
-    var af = el("form", "famcard"); af.appendChild(el("h3", "", "Add a passport"));
-    var al = el("label", "", "First name or nickname"); al.htmlFor = "fam-new"; var ai = el("input"); ai.id = "fam-new"; ai.type = "text"; ai.maxLength = 40; ai.required = true; ai.autocomplete = "off";
-    var ap = iconPick("ship"), ck = el("label", "check"), cb = el("input"); cb.type = "checkbox"; cb.id = "fam-child"; ck.htmlFor = "fam-child"; ck.appendChild(cb); ck.appendChild(el("span", "", "This passport is for a child"));
-    var go = el("button", "btn dark", "Add passport"); go.type = "submit";
-    [al, ai, el("span", "lab", "Icon"), ap.node, ck, go].forEach(function (n) { af.appendChild(n); });
-    af.appendChild(el("p", "note", "We only ask for a name. As the account holder you create and look after every passport on this login, including your children's."));
-    af.addEventListener("submit", function (e) {
-      e.preventDefault(); var v = ai.value.trim(); if (!v) { ai.focus(); return; }
-      go.disabled = true;
-      sb.from("travellers").insert({ user_id: user.id, name: v, icon: ap.value(), is_child: cb.checked }).select("id,name,icon,is_child,is_primary").single().then(function (r) {
-        if (r.error) { notify(/up to 8/.test(r.error.message || "") ? "You can have up to 8 passports on one login." : "That passport wasn't added. Try again."); route(); return; }
-        travellers.push(r.data); notify(v + "'s passport is ready."); route();
-      });
-    });
-    f.appendChild(af);
-  } else f.appendChild(el("p", "note", "You have 8 passports, which is the most one login can hold."));
-  $view.appendChild(f);
 }
 
 /* ---------- arrange passports ---------- */
@@ -1564,7 +1411,6 @@ function renderProfile() {
       go.disabled = false;
       if (r.error) { msg.textContent = "Your profile didn't save. Check your connection and try again."; return; }
       var hadConsent = !!profile.marketing_consent; profile = r.data;
-      var pt = primaryTraveller(); if (pt && profile.first_name && pt.name !== profile.first_name) { pt.name = profile.first_name.slice(0, 40); sb.from("travellers").update({ name: pt.name }).eq("id", pt.id).eq("user_id", user.id).then(function () {}); }
       if (profile.marketing_consent && (!hadConsent || !profile.hubspot_synced_at)) {
         hubspotSubmit(profile).then(function (ok) { if (ok) sb.from("profiles").update({ hubspot_synced_at: new Date().toISOString() }).eq("id", user.id).then(function () {}); });
       }
@@ -1604,7 +1450,7 @@ function renderProfile() {
 }
 
 /* ---------- router and boot ---------- */
-var APP_VERSION = "2026.12.28b", lastPage = "home";
+var APP_VERSION = "2026.12.28", lastPage = "home";
 function route() {
   var h = (location.hash || "").replace(/^#/, "");
   if (h !== "feedback" && !/access_token|type=/.test(h)) lastPage = h || "home";
@@ -1634,7 +1480,6 @@ function route() {
   else if (h === "logbook") renderLog();
   else if (h === "cards") renderCards();
   else if (h === "arrange") renderArrange();
-  else if (h === "family") renderFamily();
   else if (h === "feedback") renderFeedback();
   else if (h === "wishlist") renderPick("wish");
   else if (h === "upcoming") renderPick("book");
@@ -1655,7 +1500,7 @@ function loadFleet() {
 function onSession(session) {
   var next = session ? session.user : null;
   if ((next && user && next.id === user.id) || (!next && !user && ready)) return;
-  user = next; profile = null; achSeen = null; travellers = []; me = null;
+  user = next; profile = null; achSeen = null;
   if (!user) { loadGuest(); ready = true; checkAch(true); route(); settleBooked(); return; }
   loadCloud().then(function () { ready = true; checkAch(true); if (/access_token|type=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); route(); settleBooked(); })
     .catch(function () { fail("We couldn't load your passport. Check your connection and refresh the page."); });

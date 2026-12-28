@@ -381,24 +381,3 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 @keyframes celfall { to { top: 110%; transform: rotate(720deg) translateX(40px); } }
 @media (prefers-reduced-motion: reduce) { .cel, .cel-box, .cel-disc { animation: none; } }
 @media print { .cel { display: none; } }
-
-/* ---------- family passports ---------- */
-.who { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 12px; margin: 0 0 6px; -webkit-overflow-scrolling: touch; }
-.whochip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--desk-2); color: inherit; font: inherit; font-size: 14px; cursor: pointer; text-decoration: none; }
-.whochip.on { background: var(--gold); color: #16212c; border-color: var(--gold); font-weight: 700; }
-.whochip.add { border-style: dashed; opacity: .9; }
-.whochip .ico { font-size: 18px; line-height: 1; }
-.famcard { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--rule); border-radius: 14px; padding: 14px; margin: 0 0 14px; background: var(--desk-2); }
-.famcard h3 { margin: 0; font-family: var(--display); font-size: 20px; }
-.famtop { display: flex; align-items: center; gap: 10px; font-size: 18px; }
-.famtop .ico { font-size: 28px; }
-.famcard .lab { font-weight: 600; font-size: 14px; }
-.icons { display: flex; flex-wrap: wrap; gap: 6px; }
-.iconbtn { width: 44px; height: 44px; font-size: 22px; border-radius: 10px; border: 1px solid var(--rule); background: transparent; cursor: pointer; }
-.iconbtn.on { border: 2px solid var(--gold); background: rgba(176,154,102,.2); }
-.famcard .acts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.withbox { border: 1px dashed rgba(42,53,64,.35); border-radius: 10px; padding: 8px 12px; margin: 0; }
-.withbox legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
-.withbox .check { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
-/* text links on the dark background */
-.form .linkbtn, .start .linkbtn, .section-h .linkbtn, .logyear .linkbtn, .famcard .linkbtn { color: var(--gold-hi); font-size: 14px; }
