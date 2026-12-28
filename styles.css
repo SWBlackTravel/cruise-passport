@@ -362,3 +362,22 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 /* ghost buttons on light paper (ship panel, loyalty cards) need dark ink */
 .sheet .btn.ghost, .card-no .btn.ghost { background: transparent; color: var(--navy, #2c3e50); border: 2px solid var(--navy, #2c3e50); }
 .sheet .btn.ghost:hover, .card-no .btn.ghost:hover { background: rgba(44,62,80,.08); }
+
+/* ---------- achievement celebration ---------- */
+.cel { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10,16,22,.82); overflow: hidden; animation: celfade .25s ease-out; }
+.cel-box { position: relative; z-index: 2; width: 100%; max-width: 380px; text-align: center; background: linear-gradient(180deg, #2c3e50, #16212c); border: 2px solid var(--gold); border-radius: 18px; padding: 26px 22px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.6); animation: celpop .5s cubic-bezier(.2,1.4,.4,1); }
+.cel-k { margin: 0 0 14px; font-size: 12px; letter-spacing: 3px; text-transform: uppercase; color: var(--gold-hi); font-weight: 700; }
+.cel-disc { width: 128px; height: 128px; margin: 0 auto 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 35% 30%, #f0e2b0, #b09a66 60%, #7d6c41); box-shadow: 0 0 0 6px rgba(176,154,102,.25), 0 0 40px rgba(216,198,144,.55); animation: celspin .9s cubic-bezier(.2,.9,.3,1), celglow 2s ease-in-out .9s infinite alternate; }
+.cel-disc span { font-family: var(--display); font-weight: 800; font-size: 40px; color: #16212c; line-height: 1; }
+.cel-box h2 { font-family: var(--display); font-size: 28px; line-height: 1.1; margin: 0 0 8px; color: #fff; text-transform: uppercase; }
+.cel-d { margin: 0 0 18px; font-size: 15px; color: var(--pearl); }
+.cel-box .btn { width: 100%; margin-bottom: 10px; }
+.cel-box .linkbtn { color: var(--gold-hi); }
+.conf { position: absolute; top: -20px; width: 10px; height: 14px; z-index: 1; opacity: .95; animation-name: celfall; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes celfade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes celpop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes celspin { from { transform: rotateY(540deg) scale(.3); } to { transform: rotateY(0) scale(1); } }
+@keyframes celglow { from { box-shadow: 0 0 0 6px rgba(176,154,102,.25), 0 0 30px rgba(216,198,144,.4); } to { box-shadow: 0 0 0 10px rgba(176,154,102,.18), 0 0 60px rgba(216,198,144,.75); } }
+@keyframes celfall { to { top: 110%; transform: rotate(720deg) translateX(40px); } }
+@media (prefers-reduced-motion: reduce) { .cel, .cel-box, .cel-disc { animation: none; } }
+@media print { .cel { display: none; } }

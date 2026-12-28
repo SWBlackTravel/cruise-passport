@@ -14,7 +14,7 @@ var DESTS = ["Australia and New Zealand", "South Pacific", "Asia", "Hawaii", "Al
 var RIVERS = { "European rivers": 1, "Other rivers": 1 };
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function tiered(cat, key, unit, list) {
-  return list.map(function (x) { return { id: key + x[0], cat: cat, g: x[2] || String(x[0]), t: x[1], d: unit.replace("#", x[0]), key: key, goal: x[0], ok: function (s) { return s[key] >= x[0]; } }; });
+  return list.map(function (x) { return { id: key + x[0], cat: cat, g: x[2] || String(x[0]), t: x[1], d: x[0] === 1 ? unit.replace("#", "1").replace(/\b(ship|sailing|night)s\b/, "$1") : unit.replace("#", x[0]), key: key, goal: x[0], ok: function (s) { return s[key] >= x[0]; } }; });
 }
 var ACH = [].concat(
   tiered("Ships", "sailed", "Stamp # ships", [[1, "First Stamp"], [5, "Sea Legs"], [10, "Seasoned Cruiser"], [25, "Old Salt"], [50, "Half Century"], [100, "Centurion of the Seas"]]),
@@ -177,11 +177,44 @@ function checkAch(silent) {
   var u = unlocked();
   if (!achSeen) { achSeen = lsGet(ACH_KEY); if (!achSeen) { achSeen = u; silent = true; } }
   var fresh = ACH.filter(function (a) { return u[a.id] && !achSeen[a.id]; });
-  if (!silent) {
-    fresh.slice(0, 2).forEach(function (a) { toastQ.push({ text: a.t }); });
-    if (fresh.length > 2) toastQ.push({ text: "and " + (fresh.length - 2) + " more. See Achievements" });
-  }
+  if (!silent && fresh.length) celebrate(fresh);
   achSeen = u; lsSet(ACH_KEY, u); showToast();
+}
+/* Full-screen celebration when achievements unlock. Several at once are shown one after another. */
+var celQ = [], celOpen = null;
+function celebrate(list) {
+  celQ = celQ.concat(list);
+  if (!celOpen) nextCelebration();
+}
+function nextCelebration() {
+  if (celOpen) { celOpen.remove(); celOpen = null; }
+  var a = celQ.shift(); if (!a) return;
+  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var back = el("div", "cel"), box = el("div", "cel-box"); back.setAttribute("role", "dialog"); back.setAttribute("aria-modal", "true"); back.setAttribute("aria-label", "Achievement unlocked: " + a.t);
+  if (!still) {
+    var cols = ["#b09a66", "#d8c690", "#e5e4e2", "#ffffff", "#8fa9c2"];
+    for (var i = 0; i < 70; i++) {
+      var c = el("i", "conf"); c.style.left = Math.random() * 100 + "%"; c.style.background = cols[i % cols.length];
+      c.style.animationDelay = (Math.random() * 0.9).toFixed(2) + "s"; c.style.animationDuration = (2.2 + Math.random() * 1.8).toFixed(2) + "s";
+      c.style.transform = "rotate(" + Math.floor(Math.random() * 360) + "deg)"; if (i % 3 === 0) c.style.borderRadius = "50%";
+      back.appendChild(c);
+    }
+  }
+  box.appendChild(el("p", "cel-k", "Achievement unlocked"));
+  var disc = el("div", "cel-disc"); disc.appendChild(el("span", "", a.g)); box.appendChild(disc);
+  box.appendChild(el("h2", "", a.t)); box.appendChild(el("p", "cel-d", a.d + "."));
+  var more = celQ.length, ok = el("button", "btn", more ? "Next (" + more + " more)" : "Brilliant"); ok.type = "button";
+  ok.addEventListener("click", function (e) { e.stopPropagation(); nextCelebration(); });
+  box.appendChild(ok);
+  var all = el("a", "linkbtn", "See all achievements"); all.href = "#achievements";
+  all.addEventListener("click", function () { celQ = []; nextCelebration(); if (sheetOpen) closeSheet(); });
+  box.appendChild(all);
+  box.addEventListener("click", function (e) { e.stopPropagation(); });
+  back.addEventListener("click", function () { celQ = []; nextCelebration(); });
+  back.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); celQ = []; nextCelebration(); } });
+  back.appendChild(box); document.body.appendChild(back); celOpen = back;
+  try { ok.focus(); } catch (e) {}
+  try { if (navigator.vibrate && !still) navigator.vibrate([30, 40, 60]); } catch (e) {}
 }
 
 function emblem() {
