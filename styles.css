@@ -302,3 +302,5 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .track b { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
 .track p { margin: 4px 0 8px; font-size: 14px; }
 .track small { display: block; font-size: 11px; opacity: .7; margin-top: 6px; }
+.form .sheet-form { border-top-color: var(--rule); }
+.form .sheet-form input[type=text], .form .sheet-form select { background: #fff; color: var(--paper-ink); color-scheme: light; }
