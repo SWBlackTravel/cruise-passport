@@ -334,3 +334,13 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .info .acts { margin: 18px 0 6px; }
 .info table.data th, .info table.data td { white-space: normal; text-transform: none; letter-spacing: 0; vertical-align: top; }
 .info .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.ytgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.yt { margin: 0; }
+.ytb { position: relative; display: block; width: 100%; padding: 0; border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: #000; cursor: pointer; aspect-ratio: 16 / 9; }
+.ytb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ytb .play { position: absolute; left: 50%; top: 50%; width: 64px; height: 44px; margin: -22px 0 0 -32px; border-radius: 12px; background: rgba(20,20,20,.82); }
+.ytb .play::after { content: ""; position: absolute; left: 26px; top: 12px; border-style: solid; border-width: 10px 0 10px 17px; border-color: transparent transparent transparent #fff; }
+.ytb:hover .play, .ytb:focus-visible .play { background: #c00; }
+.ytf { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; display: block; }
+.yt figcaption { font-size: 13px; line-height: 1.4; margin-top: 6px; }
+.yt figcaption a { color: inherit; }
