@@ -292,12 +292,15 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .sailgrid.two { grid-template-columns: 1.4fr 1fr; }
 .upnext { margin: 0 0 18px; }
 .upnext h2 { font-family: var(--display); font-size: 20px; margin: 0 0 10px; color: var(--gold-hi); }
-.upcard { display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; background: rgba(176,154,102,.14); border: 1px solid var(--gold); color: inherit; border-radius: 14px; padding: 12px 14px; margin: 0 0 8px; cursor: pointer; font: inherit; }
-.upcard .cnt { min-width: 84px; text-align: center; }
-.upcard .cnt b { display: block; font-family: var(--display); font-size: 40px; line-height: 1; color: var(--gold-hi); }
-.upcard .cnt span { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: .8; }
-.upcard > div:last-child b { display: block; font-size: 18px; }
-.upcard > div:last-child span { font-size: 13px; opacity: .85; }
+.upcard { display: block; width: 100%; text-align: left; background: rgba(176,154,102,.14); border: 1px solid var(--gold); color: inherit; border-radius: 14px; padding: 14px; margin: 0 0 8px; cursor: pointer; font: inherit; }
+.upcard .inf b { display: block; font-size: 18px; }
+.upcard .inf span { font-size: 13px; opacity: .85; }
+.count { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.count span { background: rgba(0,0,0,.28); border-radius: 10px; padding: 10px 4px 8px; text-align: center; }
+.count b { display: block; font-family: var(--display); font-size: 32px; line-height: 1; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.count small { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; opacity: .8; }
+.count strong { grid-column: 1 / -1; text-align: center; font-family: var(--display); font-size: 24px; color: var(--gold-hi); }
+.rowacts { display: flex; gap: 12px; white-space: nowrap; }
 .track { border: 1px dashed rgba(42,53,64,.35); border-radius: 10px; padding: 10px 12px; margin: 10px 0; text-align: left; }
 .track b { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
 .track p { margin: 4px 0 8px; font-size: 14px; }
