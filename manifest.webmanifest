@@ -1,7 +1,7 @@
 {
   "name": "Cruise Passport",
-  "short_name": "Passport",
-  "description": "Stamp every cruise ship you have sailed on. By S.W. Black Travel.",
+  "short_name": "Cruise Passport",
+  "description": "Track every cruise ship you have sailed on, log your nights at sea and count down to your next cruise. By S.W. Black Travel.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

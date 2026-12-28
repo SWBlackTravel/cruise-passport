@@ -314,3 +314,4 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .form .sheet-form textarea { background: #fff; color: var(--paper-ink); color-scheme: light; width: 100%; }
 @media print { .foot { display: none; } }
 .sheet-form form { display: flex; flex-direction: column; gap: 8px; }
+.foot p { max-width: 620px; margin: 0 auto 10px; font-size: 12px; opacity: .7; line-height: 1.5; }
