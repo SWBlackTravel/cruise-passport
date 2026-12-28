@@ -477,10 +477,16 @@ function savePins() {
     if (r.error) { notify("Your order didn't save. Check your connection and try again."); return false; } return true;
   });
 }
-/* Passport order: the member's own list first, then their favourite, then lines they have stamped, then the rest. */
+/* The soonest upcoming cruise on each line: line id -> days until it sails. */
+function nextByLine() {
+  var out = {};
+  booked.forEach(function (b) { var f = findShip(b.ship_id); if (!f) return; var d = daysTo(b.date); if (out[f.line.id] == null || d < out[f.line.id]) out[f.line.id] = d; });
+  return out;
+}
+/* Passport order: the member's own list first, then lines with a cruise booked (soonest first), then their favourite, then lines they have stamped, then the rest. */
 function orderedLines() {
-  var fav = profile && profile.fav_line;
-  return LINES.map(function (l, i) { var p = pins.indexOf(l.id), st = lineStats(l); return { l: l, k: p !== -1 ? p : l.id === fav ? 1000 : st.sailed ? 2000 - Math.min(st.sailed, 900) : 5000 + i }; })
+  var fav = profile && profile.fav_line, nx = nextByLine();
+  return LINES.map(function (l, i) { var p = pins.indexOf(l.id), st = lineStats(l); return { l: l, k: p !== -1 ? p : nx[l.id] != null ? 500 + Math.max(0, Math.min(nx[l.id], 400)) : l.id === fav ? 1000 : st.sailed ? 2000 - Math.min(st.sailed, 900) : 5000 + i }; })
     .sort(function (a, b) { return a.k - b.k; }).map(function (x) { return x.l; });
 }
 function setMember(line, no) {
@@ -641,10 +647,12 @@ function renderHome() {
   var ph = el("div", "section-h"); ph.appendChild(el("h2", "", "Choose a passport"));
   var ar = el("a", "linkbtn", pins.length ? "Change the order" : "Put my cruise lines first"); ar.href = "#arrange"; ph.appendChild(ar); $view.appendChild(ph);
   var shelf = el("div", "shelf"), fav = profile && profile.fav_line;
+  var nxl = nextByLine();
   orderedLines().forEach(function (line) {
     var st = lineStats(line), a = el("a", "cover"); a.href = "#line-" + line.id; a.style.setProperty("--c", line.c);
     a.setAttribute("aria-label", line.name + " passport, " + st.sailed + " of " + st.total + " ships stamped");
-    if (pins.indexOf(line.id) !== -1) a.appendChild(el("span", "fav", "No. " + (pins.indexOf(line.id) + 1)));
+    if (nxl[line.id] != null) a.appendChild(el("span", "fav", nxl[line.id] > 1 ? "Sailing in " + nxl[line.id] + " days" : nxl[line.id] === 1 ? "Sailing tomorrow" : nxl[line.id] === 0 ? "Sailing today" : "On board now"));
+    else if (pins.indexOf(line.id) !== -1) a.appendChild(el("span", "fav", "No. " + (pins.indexOf(line.id) + 1)));
     else if (line.id === fav) a.appendChild(el("span", "fav", "Your favourite"));
     a.appendChild(el("span", "pp", "Passport")); a.appendChild(emblem()); a.appendChild(el("span", "ln", line.name));
     var cp = el("span", "cp"), mm = el("span", "meter"), ii = el("i"); mm.style.display = "block"; ii.style.width = st.pct + "%"; mm.appendChild(ii); cp.appendChild(mm);
@@ -1149,7 +1157,7 @@ function renderArrange() {
   var f = el("div", "form"); f.style.maxWidth = "none";
   var back = el("a", "back", "\u2190 All passports"); back.href = "#home"; f.appendChild(back);
   f.appendChild(el("h1", "", "My cruise lines"));
-  f.appendChild(el("p", "note", "Choose the cruise lines that matter most to you and put them in order. They show first on your home page. The rest follow, with lines you have sailed ahead of the others."));
+  f.appendChild(el("p", "note", "Choose the cruise lines that matter most to you and put them in order. They show first on your home page. The rest follow: any line you have a cruise booked with, then lines you have sailed, then the others."));
   var ol = el("ol", "arrange");
   function move(i, d) { var j = i + d; if (j < 0 || j >= pins.length) return; var t = pins[i]; pins[i] = pins[j]; pins[j] = t; savePins().then(route); }
   pins.forEach(function (id, i) {
