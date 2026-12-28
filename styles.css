@@ -402,3 +402,12 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .withbox .check { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 /* text links on the dark background */
 .form .linkbtn, .start .linkbtn, .section-h .linkbtn, .logyear .linkbtn, .famcard .linkbtn { color: var(--gold-hi); font-size: 14px; }
+
+/* ---------- profile photos ---------- */
+.face { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; display: block; border: 1px solid var(--gold); }
+.face.big { width: 56px; height: 56px; border-width: 2px; }
+.famtop .ico.big { font-size: 40px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.famcard label.btn { cursor: pointer; display: inline-block; }
+.famcard .vh:focus-visible + label { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.famcard .note { margin: 0; font-size: 12px; }

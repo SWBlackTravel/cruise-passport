@@ -237,13 +237,13 @@ function logoImg(cls) { var i = el("img", cls || "brandmark"); i.src = "logo.png
 function loadCloud() {
   return Promise.all([
     sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-    sb.from("travellers").select("id,name,icon,is_child,is_primary").eq("user_id", user.id).order("id").limit(20)
+    sb.from("travellers").select("id,name,icon,is_child,is_primary,photo").eq("user_id", user.id).order("id").limit(20)
   ]).then(function (r) {
     if (r[0].error) throw r[0].error; if (r[1].error) throw r[1].error;
     profile = r[0].data || { id: user.id, onboarded: false };
     travellers = r[1].data || [];
     if (travellers.length) return;
-    return sb.from("travellers").insert({ user_id: user.id, name: (profile.first_name || "Me").slice(0, 40) }).select("id,name,icon,is_child,is_primary").single().then(function (t) {
+    return sb.from("travellers").insert({ user_id: user.id, name: (profile.first_name || "Me").slice(0, 40) }).select("id,name,icon,is_child,is_primary,photo").single().then(function (t) {
       if (t.error) throw t.error; travellers = [t.data];
     });
   }).then(function () {
@@ -257,6 +257,28 @@ function meT() { return travellers.filter(function (t) { return t.id === me; })[
 function meName() { var t = user && meT(); return t ? t.name : ((profile && profile.first_name) || ""); }
 function isMePrimary() { var t = meT(); return !t || t.is_primary; }
 function iconOf(t) { return ICONS[t.icon] || ICONS.anchor; }
+/* A person's picture: their photo if an adult has added one, otherwise their icon. */
+function faceOf(t, cls) {
+  if (t.photo && !t.is_child) { var i = el("img", "face " + (cls || "")); i.src = t.photo; i.alt = ""; return i; }
+  return el("span", "ico " + (cls || ""), iconOf(t));
+}
+/* Shrinks a chosen picture to a small square JPEG on the device, so only a thumbnail is ever stored. */
+function shrinkPhoto(file) {
+  return new Promise(function (res, rej) {
+    if (!file || !/^image\//.test(file.type)) { rej(new Error("type")); return; }
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var S = 160, c = document.createElement("canvas"); c.width = S; c.height = S;
+      var side = Math.min(img.naturalWidth, img.naturalHeight), sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
+      var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, S, S); x.drawImage(img, sx, sy, side, side, 0, 0, S, S);
+      URL.revokeObjectURL(url);
+      var out = c.toDataURL("image/jpeg", 0.8); if (out.length > 38000) out = c.toDataURL("image/jpeg", 0.55);
+      res(out);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error("load")); };
+    img.src = url;
+  });
+}
 function switchTo(id) {
   if (id === me) return Promise.resolve();
   me = id; lsSet(ME_KEY + user.id, id); achSeen = null;
@@ -619,7 +641,7 @@ function renderHome() {
     var sw = el("nav", "who"); sw.setAttribute("aria-label", "Whose passport");
     travellers.forEach(function (t) {
       var b = el("button", "whochip" + (t.id === me ? " on" : "")); b.type = "button"; b.setAttribute("aria-pressed", t.id === me ? "true" : "false");
-      b.appendChild(el("span", "ico", iconOf(t))); b.appendChild(el("span", "", t.name));
+      b.appendChild(faceOf(t)); b.appendChild(el("span", "", t.name));
       b.addEventListener("click", function () { b.disabled = true; switchTo(t.id); });
       sw.appendChild(b);
     });
@@ -1254,11 +1276,32 @@ function renderFamily() {
   }
   travellers.forEach(function (t) {
     var c = el("form", "famcard"), top = el("div", "famtop");
-    top.appendChild(el("span", "ico", iconOf(t))); top.appendChild(el("b", "", t.name + (t.is_primary ? " (you)" : t.is_child ? " (child)" : "")));
+    top.appendChild(faceOf(t, "big")); top.appendChild(el("b", "", t.name + (t.is_primary ? " (you)" : t.is_child ? " (child)" : "")));
     c.appendChild(top);
     var nl = el("label", "", "Name"); nl.htmlFor = "fam-n-" + t.id; var ni = el("input"); ni.id = "fam-n-" + t.id; ni.type = "text"; ni.maxLength = 40; ni.required = true; ni.value = t.name; ni.autocomplete = "off";
     var ip = iconPick(t.icon), sv = el("button", "btn dark sm", "Save"); sv.type = "submit";
-    c.appendChild(nl); c.appendChild(ni); c.appendChild(el("span", "lab", "Icon")); c.appendChild(ip.node);
+    c.appendChild(nl); c.appendChild(ni);
+    if (!t.is_child) {
+      c.appendChild(el("span", "lab", "Photo"));
+      var prow = el("div", "acts"), fi = el("input"); fi.type = "file"; fi.accept = "image/*"; fi.id = "fam-p-" + t.id; fi.className = "vh";
+      var fl = el("label", "btn ghost sm", t.photo ? "Change photo" : "Add a photo"); fl.htmlFor = fi.id;
+      fi.addEventListener("change", function () {
+        var file = fi.files && fi.files[0]; if (!file) return;
+        fl.textContent = "Saving...";
+        shrinkPhoto(file).then(function (data) {
+          return sb.from("travellers").update({ photo: data }).eq("id", t.id).eq("user_id", user.id).then(function (r) { if (r.error) throw r.error; t.photo = data; notify("Photo saved."); route(); });
+        }).catch(function () { notify("That photo didn't save. Try a different picture."); route(); });
+      });
+      prow.appendChild(fi); prow.appendChild(fl);
+      if (t.photo) {
+        var px = el("button", "linkbtn", "Remove photo"); px.type = "button";
+        px.addEventListener("click", function () { px.disabled = true; sb.from("travellers").update({ photo: null }).eq("id", t.id).eq("user_id", user.id).then(function (r) { if (!r.error) t.photo = null; route(); }); });
+        prow.appendChild(px);
+      }
+      c.appendChild(prow);
+      c.appendChild(el("p", "note", "Only you see this photo. It is shrunk to a small thumbnail on your device before it is saved."));
+    }
+    c.appendChild(el("span", "lab", t.is_child ? "Icon" : "Icon (shown when there is no photo)")); c.appendChild(ip.node);
     var acts = el("div", "acts"); acts.appendChild(sv);
     if (t.id !== me) { var op = el("button", "btn ghost sm", "Open this passport"); op.type = "button"; op.addEventListener("click", function () { switchTo(t.id).then(function () { location.hash = "#home"; }); }); acts.appendChild(op); }
     if (!t.is_primary) {
@@ -1295,7 +1338,7 @@ function renderFamily() {
     af.addEventListener("submit", function (e) {
       e.preventDefault(); var v = ai.value.trim(); if (!v) { ai.focus(); return; }
       go.disabled = true;
-      sb.from("travellers").insert({ user_id: user.id, name: v, icon: ap.value(), is_child: cb.checked }).select("id,name,icon,is_child,is_primary").single().then(function (r) {
+      sb.from("travellers").insert({ user_id: user.id, name: v, icon: ap.value(), is_child: cb.checked }).select("id,name,icon,is_child,is_primary,photo").single().then(function (r) {
         if (r.error) { notify(/up to 8/.test(r.error.message || "") ? "You can have up to 8 passports on one login." : "That passport wasn't added. Try again."); route(); return; }
         travellers.push(r.data); notify(v + "'s passport is ready."); route();
       });
