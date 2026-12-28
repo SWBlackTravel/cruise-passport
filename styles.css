@@ -315,3 +315,22 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 @media print { .foot { display: none; } }
 .sheet-form form { display: flex; flex-direction: column; gap: 8px; }
 .foot p { max-width: 620px; margin: 0 auto 10px; font-size: 12px; opacity: .7; line-height: 1.5; }
+
+/* ---------- public cruise line and ship pages ---------- */
+.info h1 { font-family: var(--display); font-size: clamp(30px, 7vw, 46px); line-height: 1.05; margin: 8px 0 12px; text-transform: uppercase; }
+.info h2 { font-family: var(--display); font-size: 22px; margin: 28px 0 12px; color: var(--gold-hi); }
+.info .lead { font-size: 17px; line-height: 1.6; max-width: 720px; }
+.info .crumbs { font-size: 13px; opacity: .8; margin: 14px 0 0; }
+.info .crumbs a, .info td a { color: var(--gold-hi); }
+.info .tiles { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.info .tiles a { display: block; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--desk-2); color: inherit; text-decoration: none; }
+.info .tiles a:hover, .info .tiles a:focus-visible { border-color: var(--gold); }
+.info .tiles b { display: block; font-size: 16px; }
+.info .tiles small { font-size: 12px; opacity: .75; }
+.info .plain { padding-left: 20px; line-height: 1.8; }
+.info table.data { width: 100%; max-width: 620px; border-collapse: collapse; }
+.info table.data th, .info table.data td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--rule); font-size: 15px; }
+.info table.facts th { width: 40%; font-weight: 600; opacity: .8; }
+.info .acts { margin: 18px 0 6px; }
+.info table.data th, .info table.data td { white-space: normal; text-transform: none; letter-spacing: 0; vertical-align: top; }
+.info .acts { display: flex; flex-wrap: wrap; gap: 10px; }
