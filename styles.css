@@ -359,3 +359,6 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .arrange li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--rule); }
 .arrange .rowacts { gap: 6px; }
 .section-h .linkbtn { font-size: 14px; }
+/* ghost buttons on light paper (ship panel, loyalty cards) need dark ink */
+.sheet .btn.ghost, .card-no .btn.ghost { background: transparent; color: var(--navy, #2c3e50); border: 2px solid var(--navy, #2c3e50); }
+.sheet .btn.ghost:hover, .card-no .btn.ghost:hover { background: rgba(44,62,80,.08); }
