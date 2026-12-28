@@ -776,7 +776,7 @@ function openSheet(line, ship, book) {
       var ds = el("select"); ds.id = "sh-dest"; ds.required = true; var d0 = el("option", "", "Choose a destination"); d0.value = ""; ds.appendChild(d0);
       DESTS.forEach(function (d) { var o2 = el("option", "", d); o2.value = d; ds.appendChild(o2); });
       var sv = el("button", "btn dark", "Add sailing"); sv.type = "submit";
-      var cl = el("label", "", "Cabin (optional)"); cl.htmlFor = "sh-cabin"; var ci = el("input"); ci.id = "sh-cabin"; ci.type = "text"; ci.maxLength = 20; ci.placeholder = "For example 8046 or Balcony"; ci.autocomplete = "off";
+      var cl = el("label", "", "Cabin (optional)"); cl.htmlFor = "sh-cabin"; var ci = el("input"); ci.id = "sh-cabin"; ci.type = "text"; ci.maxLength = 60; ci.placeholder = "For example 8046, Deluxe Balcony"; ci.autocomplete = "off";
       var nl2 = el("label", "", "Note (optional)"); nl2.htmlFor = "sh-note"; var no = el("input"); no.id = "sh-note"; no.type = "text"; no.maxLength = 280; no.placeholder = "What you want to remember"; no.autocomplete = "off";
       f.appendChild(dl); f.appendChild(ds); f.appendChild(cl); f.appendChild(ci); f.appendChild(nl2); f.appendChild(no); f.appendChild(sv);
       f.addEventListener("submit", function (e) {
@@ -818,7 +818,7 @@ function openSheet(line, ship, book) {
         bf.appendChild(g2);
         var bdl = el("label", "", "Where are you sailing?"); bdl.htmlFor = "bk-dest"; var bds = el("select"); bds.id = "bk-dest"; var b0 = el("option", "", "Choose a destination"); b0.value = ""; bds.appendChild(b0);
         DESTS.forEach(function (d) { var o3 = el("option", "", d); o3.value = d; bds.appendChild(o3); });
-        var bcl = el("label", "", "Cabin (optional)"); bcl.htmlFor = "bk-cabin"; var bci = el("input"); bci.id = "bk-cabin"; bci.type = "text"; bci.maxLength = 20; bci.autocomplete = "off";
+        var bcl = el("label", "", "Cabin (optional)"); bcl.htmlFor = "bk-cabin"; var bci = el("input"); bci.id = "bk-cabin"; bci.type = "text"; bci.maxLength = 60; bci.placeholder = "Cabin number or type"; bci.autocomplete = "off";
         var bs = el("button", "btn dark", "Save upcoming cruise"); bs.type = "submit";
         [bdl, bds, bcl, bci, bs].forEach(function (n) { bf.appendChild(n); });
         bf.addEventListener("submit", function (e) {
