@@ -5,7 +5,7 @@ var configured = !!(window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey &&
 var sb = configured ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
 var $view = document.getElementById("view"), $tabs = document.getElementById("tabs");
 var user = null, report = null, lines = [], tab = "overview", pendingEmail = "";
-var TABS = [["overview", "Overview"], ["lines", "Cruise lines"], ["ships", "Ships"], ["enquiries", "Enquiries"], ["members", "Members"], ["insights", "Insights report"], ["fleet", "Manage fleet"]];
+var TABS = [["overview", "Overview"], ["lines", "Cruise lines"], ["ships", "Ships"], ["enquiries", "Enquiries"], ["members", "Members"], ["insights", "Insights report"], ["alerts", "Deal alerts"], ["fleet", "Manage fleet"]];
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function fmt(n) { return Number(n || 0).toLocaleString("en-AU"); }
@@ -296,8 +296,61 @@ function fleetTab() {
     });
   });
   p2.appendChild(f2); $view.appendChild(p2);
+  rulesPanel();
 }
 
+function alertsTab() {
+  var p = panel("Wish list deal alerts", "Members who asked for an email when a ship on their wish list has a new deal. Pick a ship, copy the emails and send the deal from HubSpot.");
+  $view.appendChild(p);
+  sb.rpc("admin_deal_alerts").then(function (r) {
+    if (r.error) { p.appendChild(el("p", "sub", "Couldn't load the list: " + r.error.message)); return; }
+    var by = {}, order = [];
+    r.data.forEach(function (x) { if (!by[x.ship_id]) { by[x.ship_id] = { ship: x.ship, line: x.line, list: [] }; order.push(x.ship_id); } by[x.ship_id].list.push(x); });
+    if (!order.length) { p.appendChild(el("p", "sub", "Nobody has turned on deal alerts yet. Members switch it on in their profile.")); return; }
+    order.sort(function (m, n) { return by[n].list.length - by[m].list.length; });
+    p.appendChild(dlBtn("Download everything (CSV)", "deal-alerts.csv", function () { return [["Cruise line", "Ship", "Email", "First name"]].concat(r.data.map(function (x) { return [x.line, x.ship, x.email, x.first_name]; })); }));
+    p.appendChild(table(["Cruise line", "Ship", "Members waiting", ""], order.map(function (id) {
+      var o = by[id], b = el("button", "btn ghost sm", "Copy emails"); b.type = "button";
+      b.addEventListener("click", function () {
+        var txt = o.list.map(function (x) { return x.email; }).join(", ");
+        try { navigator.clipboard.writeText(txt).then(function () { notify("Copied " + o.list.length + (o.list.length === 1 ? " email." : " emails.")); }, function () { window.prompt("Copy these emails", txt); }); } catch (e) { window.prompt("Copy these emails", txt); }
+      });
+      return [o.line, o.ship, o.list.length, b];
+    }), true));
+  });
+}
+function rulesPanel() {
+  var p = panel("Loyalty tier rules", "These drive the tier estimate members see in each passport. Give each tier the nights needed, the cruises needed, or both (whichever a member reaches first counts).");
+  var row = el("div", "row"), lab = el("label", "", "Cruise line"), sel = el("select"); sel.id = "r-line"; lab.htmlFor = "r-line";
+  lines.forEach(function (l) { var o = el("option", "", l.name); o.value = l.id; sel.appendChild(o); });
+  lab.appendChild(sel); row.appendChild(lab); p.appendChild(row);
+  var holder = el("div"); p.appendChild(holder);
+  function draw() {
+    holder.textContent = "";
+    sb.from("tier_rules").select("id,program,tier,nights,cruises,sort").eq("line_id", sel.value).order("sort").then(function (r) {
+      if (r.error) { holder.appendChild(el("p", "sub", "Couldn't load the rules: " + r.error.message)); return; }
+      var rows = r.data || [];
+      holder.appendChild(table(["Program", "Tier", "Nights", "Cruises", ""], rows.map(function (x) {
+        var d = el("button", "btn ghost sm", "Delete"); d.type = "button";
+        d.addEventListener("click", function () { d.disabled = true; sb.from("tier_rules").delete().eq("id", x.id).then(function (q) { if (q.error) notify("Couldn't delete: " + q.error.message); draw(); }); });
+        return [x.program, x.tier, x.nights == null ? "" : x.nights, x.cruises == null ? "" : x.cruises, d];
+      })));
+      var f = el("form", "row");
+      function inp(id, label, type, val) { var l = el("label", "", label), i = el("input"); i.id = id; i.type = type; if (val) i.value = val; l.htmlFor = id; l.appendChild(i); f.appendChild(l); return i; }
+      var ip = inp("r-prog", "Program name", "text", rows[0] ? rows[0].program : ""), it = inp("r-tier", "Tier", "text"), inn = inp("r-nights", "Nights", "number"), ic = inp("r-cruises", "Cruises", "number");
+      var add = el("button", "btn sm", "Add tier"); add.type = "submit"; f.appendChild(add);
+      f.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var n = parseInt(inn.value, 10) || null, c = parseInt(ic.value, 10) || null;
+        if (!ip.value.trim() || !it.value.trim() || (!n && !c)) { notify("Enter the program, the tier, and nights or cruises."); return; }
+        add.disabled = true;
+        sb.from("tier_rules").insert({ line_id: sel.value, program: ip.value.trim(), tier: it.value.trim(), nights: n, cruises: c, sort: n || (c * 10) }).then(function (q) { if (q.error) notify("Couldn't add: " + q.error.message); draw(); });
+      });
+      holder.appendChild(f);
+    });
+  }
+  sel.addEventListener("change", draw); draw(); $view.appendChild(p);
+}
 function render() {
   $tabs.textContent = ""; $view.textContent = "";
   TABS.forEach(function (t) {
@@ -305,7 +358,7 @@ function render() {
     b.addEventListener("click", function () { tab = t[0]; render(); }); $tabs.appendChild(b);
   });
   var so = el("button", "", "Sign out"); so.type = "button"; so.addEventListener("click", function () { sb.auth.signOut(); }); $tabs.appendChild(so);
-  ({ overview: overview, lines: linesTab, ships: shipsTab, enquiries: enquiriesTab, members: membersTab, insights: insights, fleet: fleetTab })[tab]();
+  ({ overview: overview, lines: linesTab, ships: shipsTab, enquiries: enquiriesTab, members: membersTab, insights: insights, alerts: alertsTab, fleet: fleetTab })[tab]();
 }
 function load() {
   msg("Loading the numbers...");

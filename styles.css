@@ -281,3 +281,24 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .results .logyear { font-family: var(--display); font-weight: 700; font-size: 20px; color: var(--gold-hi); margin-top: 10px; }
 .medal .disc { font-size: 13px; }
 .section-h .note { margin: 0; }
+
+/* ---------- loyalty numbers ---------- */
+.card-no { background: var(--pearl); color: var(--navy); border-radius: 14px; padding: 16px; margin: 0 0 12px; border-left: 6px solid var(--gold); }
+.card-no > div:first-child { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.card-no span { font-size: 13px; opacity: .75; }
+.card-no .no { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 22px; letter-spacing: 1px; margin: 8px 0 12px; word-break: break-all; user-select: all; }
+
+/* ---------- upcoming cruises, tier tracker ---------- */
+.sailgrid.two { grid-template-columns: 1.4fr 1fr; }
+.upnext { margin: 0 0 18px; }
+.upnext h2 { font-family: var(--display); font-size: 20px; margin: 0 0 10px; color: var(--gold-hi); }
+.upcard { display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; background: rgba(176,154,102,.14); border: 1px solid var(--gold); color: inherit; border-radius: 14px; padding: 12px 14px; margin: 0 0 8px; cursor: pointer; font: inherit; }
+.upcard .cnt { min-width: 84px; text-align: center; }
+.upcard .cnt b { display: block; font-family: var(--display); font-size: 40px; line-height: 1; color: var(--gold-hi); }
+.upcard .cnt span { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: .8; }
+.upcard > div:last-child b { display: block; font-size: 18px; }
+.upcard > div:last-child span { font-size: 13px; opacity: .85; }
+.track { border: 1px dashed rgba(42,53,64,.35); border-radius: 10px; padding: 10px 12px; margin: 10px 0; text-align: left; }
+.track b { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
+.track p { margin: 4px 0 8px; font-size: 14px; }
+.track small { display: block; font-size: 11px; opacity: .7; margin-top: 6px; }

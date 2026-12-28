@@ -1,5 +1,5 @@
 /* Cruise Passport offline shell. Always tries the network first so updates show straight away. */
-var CACHE = "cruise-passport-v4";
+var CACHE = "cruise-passport-v5";
 var SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "logo.png", "icon-192.png", "manifest.webmanifest"];
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener("activate", function (e) {
