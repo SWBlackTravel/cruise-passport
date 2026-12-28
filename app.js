@@ -469,11 +469,14 @@ function renderHome() {
     var d = el("div"); d.appendChild(el("b", "", String(x[0]))); d.appendChild(el("span", "", x[1])); tally.appendChild(d);
   });
   rank.appendChild(tally);
-  if (s.sailed || user) {
+  if (true) {
     var ra = el("div", "acts"); ra.style.marginTop = "14px";
+    var nW = Object.keys(wishes).length, nB = booked.length;
+    var wl = el("a", "btn ghost", "Wish list" + (nW ? " (" + nW + ")" : "")); wl.href = "#wishlist"; ra.appendChild(wl);
+    var ub = el("a", "btn ghost", "Upcoming cruises" + (nB ? " (" + nB + ")" : "")); ub.href = "#upcoming"; ra.appendChild(ub);
     if (user) { var cb = el("a", "btn ghost", "Loyalty numbers" + (Object.keys(members).length ? " (" + Object.keys(members).length + ")" : "")); cb.href = "#cards"; ra.appendChild(cb); }
     var lb = el("a", "btn ghost", "My logbook" + (s.voyages ? " (" + s.voyages + ")" : "")); lb.href = "#logbook"; ra.appendChild(lb);
-    var shb = el("a", "btn ghost", "Share my passport"); shb.href = "#share"; ra.appendChild(shb);
+    if (s.sailed) { var shb = el("a", "btn ghost", "Share my passport"); shb.href = "#share"; ra.appendChild(shb); }
     rank.appendChild(ra);
   }
   hero.appendChild(rank); $view.appendChild(hero);
@@ -579,7 +582,7 @@ function buildSlot(line, ship, hit) {
     var a = el("a", "", "Find sailings"); a.href = shipUrl(line, ship); a.target = "_blank"; a.rel = "noopener"; a.setAttribute("aria-label", "Find sailings for " + ship.name);
     slot.appendChild(a);
   }
-  var more = el("button", "linkbtn", on ? "Log a sailing and more" : "Wish list and more"); more.type = "button";
+  var more = el("button", "linkbtn", on ? "Log a sailing and more" : "Wish list, upcoming cruise and more"); more.type = "button";
   more.setAttribute("aria-label", "More options for " + ship.name);
   more.addEventListener("click", function () { openSheet(line, ship); });
   slot.appendChild(more);
@@ -737,9 +740,9 @@ function closeSheet() {
   if (current && document.getElementById("book")) { showPage(current, pageAt[current.id] || 0, 0); updateHead(current); } else route();
   if (s.focus && s.focus.isConnected) s.focus.focus();
 }
-function openSheet(line, ship) {
+function openSheet(line, ship, book) {
   if (sheetOpen) closeSheet();
-  var back = el("div", "sheet-back"), sh = el("div", "sheet"); sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", ship.name);
+  var back = el("div", "sheet-back"), sh = el("div", "sheet"); if (book) sh._book = true; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", ship.name);
   sheetOpen = { back: back, focus: document.activeElement };
   function draw() {
     sh.textContent = "";
@@ -1004,6 +1007,49 @@ function renderAch() {
   f.appendChild(g2); $view.appendChild(f);
 }
 
+/* ---------- wish list and upcoming cruises pages ---------- */
+function renderPick(kind) {
+  var wish = kind === "wish", f = el("div", "form"); f.style.maxWidth = "none";
+  f.appendChild(el("h1", "", wish ? "My wish list" : "Upcoming cruises"));
+  f.appendChild(el("p", "note", wish ? "Ships you want to sail on. Tap one to find sailings or ask us about it." : "Cruises you have booked. Each one counts down on your home page, then moves into your logbook when you are back."));
+  var ul = el("ul", "results"), any = false;
+  if (wish) {
+    LINES.forEach(function (line) { shipsOf(line).forEach(function (ship) {
+      if (!wishes[ship.id]) return; any = true;
+      var li = el("li"), bt = el("button"); bt.type = "button";
+      bt.appendChild(document.createTextNode("\u2605 " + ship.name)); bt.appendChild(el("small", "", line.name + (ship.tag === "soon" ? ". Coming " + (ship.year || "soon") : "")));
+      bt.addEventListener("click", function () { openSheet(line, ship); }); li.appendChild(bt); ul.appendChild(li);
+    }); });
+  } else {
+    booked.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (b) {
+      var fs = findShip(b.ship_id); if (!fs) return; any = true;
+      var sp = shipsOf(fs.line).filter(function (x) { return String(x.id) === String(b.ship_id); })[0];
+      var li = el("li"), bt = el("button"); bt.type = "button";
+      bt.appendChild(document.createTextNode(fs.ship.name + ". " + countdown(b))); bt.appendChild(el("small", "", fs.line.name + ". " + niceDate(b.date) + ", " + nightsLabel(b.nights) + (b.dest ? ", " + b.dest : "") + (b.cabin ? ". Cabin " + b.cabin : "")));
+      bt.addEventListener("click", function () { if (sp) openSheet(fs.line, sp); }); li.appendChild(bt); ul.appendChild(li);
+    });
+  }
+  if (!any) f.appendChild(el("p", "note", wish ? "Nothing on your wish list yet. Add your first ship below." : "No upcoming cruises yet. Add your first one below."));
+  f.appendChild(ul);
+  var af = el("form", "sheet-form"); af.appendChild(el("h3", "", wish ? "Add a ship to your wish list" : "Add an upcoming cruise"));
+  var ll = el("label", "", "Cruise line"); ll.htmlFor = "pk-line"; var ls = el("select"); ls.id = "pk-line";
+  LINES.forEach(function (l) { var o = el("option", "", l.name); o.value = l.id; ls.appendChild(o); });
+  var sl = el("label", "", "Ship"); sl.htmlFor = "pk-ship"; var ss = el("select"); ss.id = "pk-ship";
+  function fill() {
+    ss.textContent = ""; var line = byId(ls.value);
+    shipsOf(line).filter(function (x) { return x.tag !== "mine" && x.tag !== "retired" && !(wish && wishes[x.id]); }).forEach(function (x) { var o = el("option", "", x.name + (x.tag === "soon" ? " (coming " + (x.year || "soon") + ")" : "")); o.value = String(x.id); ss.appendChild(o); });
+  }
+  ls.addEventListener("change", fill); fill();
+  var go = el("button", "btn dark", wish ? "Add to my wish list" : "Next: date and nights"); go.type = "submit";
+  [ll, ls, sl, ss, go].forEach(function (n) { af.appendChild(n); });
+  af.addEventListener("submit", function (e) {
+    e.preventDefault(); var line = byId(ls.value), ship = shipsOf(line).filter(function (x) { return String(x.id) === ss.value; })[0]; if (!ship) return;
+    if (!wish) { openSheet(line, ship, true); return; }
+    go.disabled = true; setWish(ship, true).then(function (ok) { if (ok !== false) notify(ship.name + " added to your wish list."); checkAch(); route(); });
+  });
+  f.appendChild(af); $view.appendChild(f);
+}
+
 /* ---------- loyalty numbers ---------- */
 function renderCards() {
   var f = el("div", "form"); f.style.maxWidth = "none";
@@ -1217,6 +1263,8 @@ function route() {
   else if (/^year-\d{4}$/.test(h)) renderShare(+h.slice(5));
   else if (h === "logbook") renderLog();
   else if (h === "cards") renderCards();
+  else if (h === "wishlist") renderPick("wish");
+  else if (h === "upcoming") renderPick("book");
   else renderHome();
   window.scrollTo(0, 0);
 }
