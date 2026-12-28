@@ -304,3 +304,9 @@ table.data input, table.data select { padding: 6px 8px; border: 1px solid var(--
 .track small { display: block; font-size: 11px; opacity: .7; margin-top: 6px; }
 .form .sheet-form { border-top-color: var(--rule); }
 .form .sheet-form input[type=text], .form .sheet-form select { background: #fff; color: var(--paper-ink); color-scheme: light; }
+
+/* ---------- footer, feedback ---------- */
+.foot { text-align: center; padding: 8px 16px 28px; font-size: 13px; }
+.foot a { color: var(--gold-hi); }
+.form .sheet-form textarea { background: #fff; color: var(--paper-ink); color-scheme: light; width: 100%; }
+@media print { .foot { display: none; } }

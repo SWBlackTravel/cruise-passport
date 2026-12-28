@@ -1007,6 +1007,39 @@ function renderAch() {
   f.appendChild(g2); $view.appendChild(f);
 }
 
+/* ---------- feedback ---------- */
+function renderFeedback() {
+  var f = el("div", "form");
+  f.appendChild(el("h1", "", "Send feedback"));
+  if (!user || !sb) {
+    f.appendChild(el("p", "note", "Sign in to tell us about a problem, a ship we have wrong or an idea for the app."));
+    if (configured) { var a = el("a", "btn dark", "Sign in"); a.href = "#signin"; f.appendChild(a); }
+    $view.appendChild(f); return;
+  }
+  f.appendChild(el("p", "note", "Found a problem, a ship we have wrong, or have an idea? Tell us and we will look at it."));
+  var fm = el("form", "sheet-form"), kind = "bug", row = el("div", "acts");
+  [["bug", "Something's broken"], ["fleet", "Wrong ship or fleet info"], ["idea", "An idea"]].forEach(function (k) {
+    var b = el("button", "btn sm " + (k[0] === kind ? "dark" : "ghost"), k[1]); b.type = "button"; b.setAttribute("aria-pressed", k[0] === kind ? "true" : "false");
+    b.addEventListener("click", function () { kind = k[0]; Array.prototype.forEach.call(row.children, function (c) { c.className = "btn sm ghost"; c.setAttribute("aria-pressed", "false"); }); b.className = "btn sm dark"; b.setAttribute("aria-pressed", "true"); });
+    row.appendChild(b);
+  });
+  var ml = el("label", "", "What happened, or what would you like to see?"); ml.htmlFor = "fb-msg";
+  var ta = el("textarea"); ta.id = "fb-msg"; ta.rows = 5; ta.maxLength = 2000; ta.required = true;
+  var go = el("button", "btn dark", "Send feedback"); go.type = "submit";
+  var nt = el("p", "note", "We also record the page you were on and your phone and browser type, to help us find the problem.");
+  [row, ml, ta, go].forEach(function (n) { fm.appendChild(n); });
+  fm.addEventListener("submit", function (e) {
+    e.preventDefault(); var m = ta.value.trim(); if (m.length < 3) { ta.focus(); return; }
+    go.disabled = true;
+    sb.from("feedback").insert({ user_id: user.id, kind: kind, message: m, page: String(lastPage).slice(0, 200), device: String(navigator.userAgent || "").slice(0, 300), app_version: APP_VERSION }).then(function (r) {
+      if (r.error) { go.disabled = false; notify("That didn't send. Check your connection and try again."); return; }
+      $view.textContent = ""; var d = el("div", "form"); d.appendChild(el("h1", "", "Thank you")); d.appendChild(el("p", "note", "Your feedback is with the S.W. Black Travel team."));
+      var bk = el("a", "btn dark", "Back to my passports"); bk.href = "#home"; d.appendChild(bk); $view.appendChild(d);
+    });
+  });
+  f.appendChild(fm); f.appendChild(nt); $view.appendChild(f);
+}
+
 /* ---------- wish list and upcoming cruises pages ---------- */
 function renderPick(kind) {
   var wish = kind === "wish", f = el("div", "form"); f.style.maxWidth = "none";
@@ -1240,8 +1273,10 @@ function renderProfile() {
 }
 
 /* ---------- router and boot ---------- */
+var APP_VERSION = "2026.12.28", lastPage = "home";
 function route() {
   var h = (location.hash || "").replace(/^#/, "");
+  if (h !== "feedback" && !/access_token|type=/.test(h)) lastPage = h || "home";
   if (/access_token|error_description|refresh_token|type=/.test(h)) h = "";
   if (!h) h = "home";
   if (user && profile && !profile.onboarded && h !== "profile") h = "profile";
@@ -1263,6 +1298,7 @@ function route() {
   else if (/^year-\d{4}$/.test(h)) renderShare(+h.slice(5));
   else if (h === "logbook") renderLog();
   else if (h === "cards") renderCards();
+  else if (h === "feedback") renderFeedback();
   else if (h === "wishlist") renderPick("wish");
   else if (h === "upcoming") renderPick("book");
   else renderHome();

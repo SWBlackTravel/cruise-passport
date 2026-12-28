@@ -5,7 +5,7 @@ var configured = !!(window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey &&
 var sb = configured ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
 var $view = document.getElementById("view"), $tabs = document.getElementById("tabs");
 var user = null, report = null, lines = [], tab = "overview", pendingEmail = "";
-var TABS = [["overview", "Overview"], ["lines", "Cruise lines"], ["ships", "Ships"], ["enquiries", "Enquiries"], ["members", "Members"], ["insights", "Insights report"], ["alerts", "Deal alerts"], ["fleet", "Manage fleet"]];
+var TABS = [["overview", "Overview"], ["lines", "Cruise lines"], ["ships", "Ships"], ["enquiries", "Enquiries"], ["feedback", "Feedback"], ["members", "Members"], ["insights", "Insights report"], ["alerts", "Deal alerts"], ["fleet", "Manage fleet"]];
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function fmt(n) { return Number(n || 0).toLocaleString("en-AU"); }
@@ -299,6 +299,30 @@ function fleetTab() {
   rulesPanel();
 }
 
+function feedbackTab() {
+  var p = panel("Feedback", "Problems, fleet corrections and ideas sent from the app. Newest first.");
+  var holder = el("div"); p.appendChild(holder); $view.appendChild(p);
+  var KIND = { bug: "Something's broken", fleet: "Wrong ship or fleet info", idea: "Idea" };
+  sb.from("feedback").select("*").order("created_at", { ascending: false }).limit(500).then(function (r) {
+    if (r.error) { notify("Couldn't load feedback: " + r.error.message); return; }
+    var data = r.data || [], open = data.filter(function (e) { return e.status !== "done"; }).length;
+    p.insertBefore(el("p", "sub", open + " open of " + data.length + "."), holder);
+    p.insertBefore(dlBtn("Download CSV", "cruise-passport-feedback.csv", function () {
+      return [["Date", "Type", "Name", "Email", "Message", "Page", "Device", "App version", "Status"]].concat(data.map(function (e) { return [new Date(e.created_at).toISOString().slice(0, 10), KIND[e.kind] || e.kind, e.first_name, e.email, e.message, e.page, e.device, e.app_version, e.status]; }));
+    }), holder);
+    holder.appendChild(table(["Date", "Type", "From", "Message", "Page", "Device", ""], data.map(function (e) {
+      var b = el("button", "btn sm" + (e.status === "done" ? " ghost" : ""), e.status === "done" ? "Done. Reopen" : "Mark done"); b.type = "button";
+      b.addEventListener("click", function () {
+        b.disabled = true;
+        sb.from("feedback").update({ status: e.status === "done" ? "new" : "done" }).eq("id", e.id).then(function (u) { if (u.error) { b.disabled = false; notify("Not saved: " + u.error.message); } else { tab = "feedback"; load(); } });
+      });
+      var m = el("span", "", e.message || ""); m.style.whiteSpace = "normal"; m.style.display = "inline-block"; m.style.minWidth = "260px";
+      var ua = e.device || "", dev = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Other";
+      var dv = el("span", "", dev); dv.title = ua;
+      return [new Date(e.created_at).toLocaleDateString("en-AU"), KIND[e.kind] || e.kind, (e.first_name ? e.first_name + " " : "") + (e.email || ""), m, e.page || "", dv, b];
+    }), false));
+  });
+}
 function alertsTab() {
   var p = panel("Wish list deal alerts", "Members who asked for an email when a ship on their wish list has a new deal. Pick a ship, copy the emails and send the deal from HubSpot.");
   $view.appendChild(p);
@@ -358,7 +382,7 @@ function render() {
     b.addEventListener("click", function () { tab = t[0]; render(); }); $tabs.appendChild(b);
   });
   var so = el("button", "", "Sign out"); so.type = "button"; so.addEventListener("click", function () { sb.auth.signOut(); }); $tabs.appendChild(so);
-  ({ overview: overview, lines: linesTab, ships: shipsTab, enquiries: enquiriesTab, members: membersTab, insights: insights, alerts: alertsTab, fleet: fleetTab })[tab]();
+  ({ overview: overview, lines: linesTab, ships: shipsTab, enquiries: enquiriesTab, members: membersTab, insights: insights, alerts: alertsTab, feedback: feedbackTab, fleet: fleetTab })[tab]();
 }
 function load() {
   msg("Loading the numbers...");
