@@ -1,0 +1,18 @@
+# Every hour, rebuilds the public review pages from the reviews you have published.
+name: Publish reviews
+on:
+  schedule: [{ cron: "23 * * * *" }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: reviews
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tools/build-reviews.js
+      - run: |
+          git add -A reviews review cruise-lines sitemap.xml
+          git diff --cached --quiet && exit 0
+          git -c user.name="Cruise Passport" -c user.email="hello@swblack.com.au" commit -m "Update review pages"
+          git pull --rebase && git push

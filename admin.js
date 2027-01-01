@@ -5,7 +5,7 @@ var configured = !!(window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey &&
 var sb = configured ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
 var $view = document.getElementById("view"), $tabs = document.getElementById("tabs");
 var user = null, report = null, lines = [], tab = "overview", pendingEmail = "";
-var TABS = [["overview", "Overview"], ["lines", "Cruise lines"], ["ships", "Ships"], ["enquiries", "Enquiries"], ["feedback", "Feedback"], ["members", "Members"], ["insights", "Insights report"], ["alerts", "Deal alerts"], ["fleet", "Manage fleet"]];
+var TABS = [["overview", "Overview"], ["lines", "Cruise lines"], ["ships", "Ships"], ["reviews", "Reviews"], ["enquiries", "Enquiries"], ["feedback", "Feedback"], ["members", "Members"], ["insights", "Insights report"], ["alerts", "Deal alerts"], ["fleet", "Manage fleet"]];
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function fmt(n) { return Number(n || 0).toLocaleString("en-AU"); }
@@ -254,16 +254,18 @@ function fleetTab() {
         [["sailing", "Sailing"], ["new", "New"], ["upcoming", "Coming soon"], ["retired", "Retired"]].forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; st.appendChild(op); }); st.value = s.status;
         var yr = el("input"); yr.type = "number"; yr.value = s.launch_year || ""; yr.style.maxWidth = "90px"; yr.setAttribute("aria-label", "Launch year for " + s.name);
         var fid = el("input"); fid.type = "number"; fid.value = s.finder_ship_id || ""; fid.style.maxWidth = "100px"; fid.setAttribute("aria-label", "Cruise finder ship ID for " + s.name);
+        var au = el("input"); au.type = "checkbox"; au.checked = !!s.au_season; au.setAttribute("aria-label", s.name + " sails from Australia");
+        var rf = el("input"); rf.type = "date"; rf.value = s.refit_date || ""; rf.setAttribute("aria-label", "Last major refit of " + s.name);
         var sv = el("button", "btn sm", "Save"); sv.type = "button";
         sv.addEventListener("click", function () {
           sv.disabled = true;
-          sb.from("ships").update({ name: nm.value.trim() || s.name, status: st.value, launch_year: yr.value ? +yr.value : null, finder_ship_id: fid.value ? +fid.value : null }).eq("id", s.id).then(function (u) {
+          sb.from("ships").update({ au_season: au.checked, refit_date: rf.value || null, name: nm.value.trim() || s.name, status: st.value, launch_year: yr.value ? +yr.value : null, finder_ship_id: fid.value ? +fid.value : null }).eq("id", s.id).then(function (u) {
             sv.disabled = false; notify(u.error ? "Not saved: " + u.error.message : s.name + " saved.");
           });
         });
-        return [nm, st, yr, fid, sv];
+        return [nm, st, yr, fid, au, rf, sv];
       });
-      holder.appendChild(table(["Ship", "Status", "Launch year", "Cruise finder ship ID", ""], rows, false));
+      holder.appendChild(table(["Ship", "Status", "Launch year", "Cruise finder ship ID", "From Australia", "Last major refit", ""], rows, false));
     });
   }
   sel.addEventListener("change", draw);
@@ -299,6 +301,12 @@ function fleetTab() {
   rulesPanel();
 }
 
+function reviewsTab() {
+  sb.from("ships").select("id,name,status,au_season").order("name").limit(1000).then(function (r) {
+    if (tab !== "reviews") return; if (r.error) { notify("Couldn't load ships: " + r.error.message); return; }
+    window.CPReviews.moderation($view, window.CPReviews.liveApi(sb), r.data.map(function (s) { return { id: s.id, name: s.name, au: s.au_season, soon: s.status === "upcoming" }; }), notify);
+  });
+}
 function feedbackTab() {
   var p = panel("Feedback", "Problems, fleet corrections and ideas sent from the app. Newest first.");
   var holder = el("div"); p.appendChild(holder); $view.appendChild(p);
@@ -382,7 +390,7 @@ function render() {
     b.addEventListener("click", function () { tab = t[0]; render(); }); $tabs.appendChild(b);
   });
   var so = el("button", "", "Sign out"); so.type = "button"; so.addEventListener("click", function () { sb.auth.signOut(); }); $tabs.appendChild(so);
-  ({ overview: overview, lines: linesTab, ships: shipsTab, enquiries: enquiriesTab, members: membersTab, insights: insights, alerts: alertsTab, feedback: feedbackTab, fleet: fleetTab })[tab]();
+  ({ overview: overview, lines: linesTab, ships: shipsTab, enquiries: enquiriesTab, members: membersTab, insights: insights, alerts: alertsTab, feedback: feedbackTab, fleet: fleetTab, reviews: reviewsTab })[tab]();
 }
 function load() {
   msg("Loading the numbers...");

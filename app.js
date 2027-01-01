@@ -6,6 +6,7 @@ var SHARE = "https://reserve.swblack.com.au/swift/cruise?siid=1180897&lang=7&cru
 var configured = !!(window.supabase && CFG.supabaseUrl && CFG.supabaseAnonKey && CFG.supabaseUrl.indexOf("YOUR-") === -1);
 var sb = configured ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
 
+var NOT_ID = "Cruise Passport is a fun way to track your cruises. It isn't a travel document, and we'll never ask for your real passport details.";
 var PER_PAGE = 4;
 var RANKS = [[0, "New Recruit"], [1, "Deckhand"], [5, "Bosun"], [10, "Second Officer"], [20, "First Officer"], [35, "Captain"], [60, "Commodore"]];
 var TIERS = [[1, "Bronze"], [25, "Silver"], [50, "Gold"], [75, "Platinum"], [100, "Fleet Complete"]];
@@ -97,7 +98,7 @@ function buildFleet(rows) {
   LINES = rows.filter(function (l) { return l.active !== false; }).sort(function (a, b) { return a.sort - b.sort; }).map(function (l) {
     return { id: l.id, name: l.name, c: l.cover || "#2c3e50", finder: l.finder_id || 0,
       ships: (l.ships || []).slice().sort(function (a, b) { return a.sort - b.sort; }).map(function (s) {
-        return { id: s.id, name: s.name, fid: s.finder_ship_id || 0, year: s.launch_year || 0,
+        return { id: s.id, name: s.name, fid: s.finder_ship_id || 0, year: s.launch_year || 0, au: !!s.au_season, refit: s.refit_date || "",
           tag: s.status === "new" ? "new" : s.status === "upcoming" ? "soon" : s.status === "retired" ? "retired" : "" };
       }) };
   });
@@ -628,6 +629,15 @@ function hubspotSubmit(p) {
   }).then(function (r) { return r.ok; }).catch(function () { return false; });
 }
 
+/* ---------- reviews (screens live in reviews.js) ---------- */
+var RV = window.CPReviews.app({
+  view: $view, notify: notify, sb: sb, dests: DESTS,
+  user: function () { return user; }, profileName: function () { return (profile && profile.first_name) || ""; }, sailings: function () { return sailings; },
+  ships: function () { var out = []; LINES.forEach(function (l) { l.ships.forEach(function (s) { out.push({ id: s.id, name: s.name, line: l.id, lineName: l.name, au: s.au, soon: s.tag === "soon", refit: s.refit }); }); }); return out; },
+  findUrl: function (id) { var f = findShip(id); return f ? shipUrl(f.line, f.ship) : FINDER; }
+});
+function leaveSheet() { if (sheetOpen) { sheetOpen.back.remove(); sheetOpen = null; } }
+
 /* ---------- home ---------- */
 function renderHome() {
   var s = allStats(), r = rankOf(s.sailed);
@@ -648,6 +658,7 @@ function renderHome() {
     var fam = el("a", "whochip add", travellers.length > 1 ? "Manage" : "+ Add family"); fam.href = "#family"; sw.appendChild(fam);
     $view.appendChild(sw);
   }
+  var ask = RV.homeCard(); if (ask) $view.appendChild(ask);
   var nextUp = booked.filter(function (b) { return findShip(b.ship_id); }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
   if (nextUp.length) {
     var up = el("section", "upnext"); up.appendChild(el("h2", "", nextUp.length === 1 ? "Your next cruise" : "Your upcoming cruises"));
@@ -982,7 +993,9 @@ function openSheet(line, ship, book) {
         rm.addEventListener("click", function () { rm.disabled = true; if (sh._sedit === x) sh._sedit = null; removeSailing(x).then(function () { checkAch(true); draw(); }); });
         var ed0 = el("button", "linkbtn", "Edit"); ed0.type = "button"; ed0.setAttribute("aria-label", "Edit sailing from " + whenLabel(x));
         ed0.addEventListener("click", function () { sh._sedit = x; draw(); var t = document.getElementById("sh-nights"); if (t) t.scrollIntoView({ block: "center" }); });
-        var ctl0 = el("span", "rowacts"); ctl0.appendChild(ed0); ctl0.appendChild(rm);
+        var ctl0 = el("span", "rowacts");
+        if (!mine) { var rv0 = el("button", "linkbtn", RV.reviewFor(ship.id, x) ? "Edit review" : "Review"); rv0.type = "button"; rv0.setAttribute("aria-label", "Review your sailing from " + whenLabel(x)); rv0.addEventListener("click", function () { leaveSheet(); RV.startSailing(x); }); ctl0.appendChild(rv0); }
+        ctl0.appendChild(ed0); ctl0.appendChild(rm);
         row.appendChild(txt); row.appendChild(ctl0); box.appendChild(row);
       });
       sh.appendChild(box);
@@ -1020,7 +1033,7 @@ function openSheet(line, ship, book) {
         (sed ? updateSailing(sed, sd) : addSailing(ship, sd)).then(function (ok) {
           if (!ok) { draw(); return; }
           sh._sedit = null;
-          return (sed ? Promise.resolve(0) : addForOthers("sailing", ship, sd, wids)).then(function (n) { notify(sed ? "Sailing updated." : n ? "Sailing added to " + (n + 1) + " passports." : "Sailing added."); checkAch(); draw(); });
+          return (sed ? Promise.resolve(0) : addForOthers("sailing", ship, sd, wids)).then(function (n) { notify(sed ? "Sailing updated." : n ? "Sailing added to " + (n + 1) + " passports." : mine ? "Sailing added." : "Sailing added. Tap Review to tell others how it was."); checkAch(); draw(); });
         });
       });
       sh.appendChild(f);
@@ -1037,6 +1050,7 @@ function openSheet(line, ship, book) {
       st.addEventListener("click", function () { setStamp(ship, true).then(function () { checkAch(); draw(); }); });
       sh.appendChild(st);
     }
+    if (!mine && !soon) sh.appendChild(RV.sheetBlock(ship.id, leaveSheet));
     if (!mine && !gone) {
       var bl = bookedOf(ship), bx = el("div", "sheet-form");
       bx.appendChild(el("h3", "", bl.length ? "Your upcoming cruises on this ship" : "Booked on this ship?"));
@@ -1524,6 +1538,7 @@ function renderSignin() {
   f.appendChild(el("h1", "", "Sign in to your passport"));
   if (!configured) { f.appendChild(el("p", "note", "Accounts are not switched on yet. You can still explore and stamp ships on this device.")); $view.appendChild(f); return; }
   f.appendChild(el("p", "note", "No password needed. Enter your email and we'll send you a sign-in link and a code. New here? The same step creates your passport."));
+  f.appendChild(el("p", "note", NOT_ID));
   var q = el("div", "q"), l = el("label", "", "Email"); l.htmlFor = "si-email";
   var em = el("input"); em.id = "si-email"; em.type = "email"; em.required = true; em.autocomplete = "email"; em.value = pendingEmail;
   q.appendChild(l); q.appendChild(em); f.appendChild(q);
@@ -1597,7 +1612,7 @@ function renderProfile() {
   dk.appendChild(dbx); dk.appendChild(el("span", "", "Email me when a ship on my wish list has a new deal.")); f.appendChild(dk);
   var pn = el("p", "note", "We store your answers and stamps to run your Cruise Passport. ");
   if (CFG.privacyUrl) { var pl = el("a", "", "Read our privacy policy."); pl.href = CFG.privacyUrl; pl.target = "_blank"; pl.rel = "noopener"; pn.appendChild(pl); }
-  f.appendChild(pn);
+  f.appendChild(pn); f.appendChild(el("p", "note", NOT_ID));
   var msg = el("p", "err"); msg.setAttribute("role", "alert");
   var acts = el("div", "acts"), go = el("button", "btn", isNew ? "Create my passport" : "Save profile"); go.type = "submit"; acts.appendChild(go);
   function save(fields, then) {
@@ -1635,7 +1650,7 @@ function renderProfile() {
     del.addEventListener("click", function () {
       if (!armed) { armed = true; del.textContent = "Tap again to delete everything for good"; return; }
       del.disabled = true;
-      sb.rpc("delete_my_account").then(function (r) {
+      RV.wipePhotos().then(function () { return sb.rpc("delete_my_account"); }).then(function (r) {
         if (r.error) { del.disabled = false; notify("We couldn't delete your passport. Please try again."); return; }
         lsDel(GUEST_KEY); lsDel(ACH_KEY); sb.auth.signOut();
       });
@@ -1647,13 +1662,13 @@ function renderProfile() {
 }
 
 /* ---------- router and boot ---------- */
-var APP_VERSION = "2026.12.28b", lastPage = "home";
+var APP_VERSION = "2027.01.01r", lastPage = "home";
 function route() {
   var h = (location.hash || "").replace(/^#/, "");
   if (h !== "feedback" && !/access_token|type=/.test(h)) lastPage = h || "home";
   if (/access_token|error_description|refresh_token|type=/.test(h)) h = "";
   if (!h) h = "home";
-  if (user && profile && !profile.onboarded && h !== "profile") h = "profile";
+  if (user && profile && !profile.onboarded && h !== "profile" && h !== "review") h = "profile";
   if (user && h === "signin") h = "home";
   var line = h.indexOf("line-") === 0 ? byId(h.slice(5)) : null;
   var deep = /^ship-\d+$/.test(h) ? findShip(h.slice(5)) : null; if (deep) line = deep.line;
@@ -1661,14 +1676,15 @@ function route() {
   turning = false; current = null; $view.textContent = "";
   var pnav = document.getElementById("nav-profile");
   pnav.textContent = user ? "Profile" : "Sign in"; pnav.setAttribute("href", user ? "#profile" : "#signin");
-  [["home", "home"], ["achievements", "achievements"], ["profile", user ? "profile" : "signin"]].forEach(function (n) {
-    var a = document.getElementById("nav-" + n[0]), on = n[1] === h || (n[0] === "home" && line);
+  [["home", "home"], ["reviews", "reviews"], ["achievements", "achievements"], ["profile", user ? "profile" : "signin"]].forEach(function (n) {
+    var a = document.getElementById("nav-" + n[0]), on = n[1] === h || (n[0] === "home" && line) || (n[0] === "reviews" && /^(reviews-\d+|review|compare|review-rules)$/.test(h));
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   if (line) {
     renderPassport(line, !!deep);
     if (deep) { var dsp = shipsOf(line).filter(function (x) { return String(x.id) === h.slice(5); })[0]; if (dsp) openSheet(line, dsp); }
   }
+  else if (RV.route(h)) { /* drawn by reviews.js */ }
   else if (h === "achievements") renderAch();
   else if (h === "profile") renderProfile();
   else if (h === "signin") renderSignin();
@@ -1686,7 +1702,7 @@ function route() {
 }
 function fail(text) { $view.textContent = ""; $view.appendChild(el("p", "loading", text)); }
 function loadFleet() {
-  if (sb) return sb.from("lines").select("id,name,cover,finder_id,sort,active,ships(id,name,status,launch_year,finder_ship_id,sort)").then(function (r) {
+  if (sb) return sb.from("lines").select("id,name,cover,finder_id,sort,active,ships(id,name,status,launch_year,finder_ship_id,sort,au_season,refit_date)").then(function (r) {
     if (r.error) throw r.error; buildFleet(r.data);
     return sb.from("tier_rules").select("line_id,program,tier,nights,cruises,sort").order("sort").limit(1000).then(function (t) {
       RULES = {}; ((t && t.data) || []).forEach(function (x) { (RULES[x.line_id] = RULES[x.line_id] || []).push(x); });
@@ -1699,8 +1715,8 @@ function onSession(session) {
   var next = session ? session.user : null;
   if ((next && user && next.id === user.id) || (!next && !user && ready)) return;
   user = next; profile = null; achSeen = null; travellers = []; me = null;
-  if (!user) { loadGuest(); ready = true; checkAch(true); route(); settleBooked(); return; }
-  loadCloud().then(function () { ready = true; checkAch(true); if (/access_token|type=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); route(); settleBooked(); })
+  if (!user) { loadGuest(); RV.refreshMine().then(function () { ready = true; checkAch(true); route(); settleBooked(); }); return; }
+  loadCloud().then(RV.refreshMine).then(function () { ready = true; checkAch(true); if (/access_token|type=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); if (!RV.resume()) route(); settleBooked(); })
     .catch(function () { fail("We couldn't load your passport. Check your connection and refresh the page."); });
 }
 $view.appendChild(el("p", "loading", "Opening your passports..."));
